@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 103, tid: "2026-11-29 kl. 17:00" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 104, tid: "2026-11-29 kl. 19:15" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -517,6 +517,7 @@
 
   function seksjon(s) {
     let h = `<section class="kort ${esc(s.type || "")}${s.vask ? " vaskkort" : ""}"><h2>${ikon(s.ikon || s.type)}${esc(s.tittel)}</h2>${fotoRekke(s.foto, s.tittel.replace(/\s*\(.*\)$/, ""))}`;
+    if (s.under) h += s.under.map((u) => `<details class="hdet underkort"><summary>${esc(u.tittel)}</summary>${fotoRekke(u.foto, u.tittel)}${u.rader && u.rader.length ? `<dl class="rader">${u.rader.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${md(v)}</dd>`).join("")}</dl>` : ""}</details>`).join(""); // v104
     if (s.steg) h += `<ol class="steg">${s.steg.map((x) => `<li>${md(x)}</li>`).join("")}</ol>`;
     if (s.rader && s.rader.length) h += `<dl class="rader">${s.rader.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${md(v)}</dd>`).join("")}</dl>`;
     if (s.vask) h += vaskBlokk(s.vask); // v80: levert klesvask + knappene mellom forslaget og detaljene
@@ -1470,7 +1471,7 @@
   }
   function stedFotoIds(s) {
     const ids = [...(s.foto || []), ...((s.hotell && s.hotell.foto) || [])];
-    (s.seksjoner || []).forEach((x) => ids.push(...(x.foto || [])));
+    (s.seksjoner || []).forEach((x) => { ids.push(...(x.foto || [])); (x.under || []).forEach((u) => ids.push(...(u.foto || []))); });
     (D.ideer[s.id] || []).forEach((i) => ids.push(...(i.foto || [])));
     return [...new Set(ids)];
   }
@@ -1478,7 +1479,7 @@
     for (const s of D.steder) {
       if ((s.foto || []).includes(id)) return s.navn;
       if (s.hotell && (s.hotell.foto || []).includes(id)) return s.hotell.navn;
-      for (const x of s.seksjoner || []) if ((x.foto || []).includes(id)) return x.tittel.replace(/\s*\(.*\)$/, "");
+      for (const x of s.seksjoner || []) { if ((x.foto || []).includes(id)) return x.tittel.replace(/\s*\(.*\)$/, ""); for (const u of x.under || []) if ((u.foto || []).includes(id)) return u.tittel; }
       for (const i of D.ideer[s.id] || []) if ((i.foto || []).includes(id)) return i.navn;
     }
     return "";
@@ -3421,7 +3422,7 @@
     const avsnitt = langMedHistorikk(o.m);
     const inn = `<div class="ark-etikett">Før vi drar${o.d ? " · frist " + esc(pen(o.d)) : ""}</div><h2>${md(o.t)}</h2>
       <div class="fv-meta">${fvFrist(o, true)}${fvHvem(o) ? `<span>${esc(fvHvem(o))}</span>` : ""}${o.s && /pågår|avgjøres/i.test(o.s) ? `<span>${esc(o.s)}</span>` : ""}</div>
-      <div class="fv-merk">${avsnitt}</div>${o.kn ? `<div class="knapper">${o.kn.map(([, v, et]) => `<a class="kb kb-hoved" href="${esc(v)}">${esc(et)}${ikon("chev", "")}</a>`).join("")}</div>` : ""}${f && f.innsjekk ? `<div class="knapper">${knapp("web", f.innsjekk.url, "Sjekk inn nå")}<button class="ref" data-kopier="${esc(f.ref)}">Ref. ${esc(f.ref)}</button></div>` : ""}
+      <div class="fv-merk">${avsnitt}</div>${o.kn ? `<div class="knapper">${o.kn.map(([, v, et]) => { const [hh, finn] = String(v).split("@"); return `<a class="kb kb-hoved${finn ? " intern" : ""}" href="${esc(hh)}"${finn ? ` data-finn="${esc(finn.replace(/_/g, " "))}"` : ""}>${esc(et)}${ikon("chev", "")}</a>`; }).join("")}</div>` : ""}${f && f.innsjekk ? `<div class="knapper">${knapp("web", f.innsjekk.url, "Sjekk inn nå")}<button class="ref" data-kopier="${esc(f.ref)}">Ref. ${esc(f.ref)}</button></div>` : ""}
       <div class="fv-arkkn"><button class="knapp${g ? " knapp-lys" : ""}" data-fvgjort="${i}">${g ? "Ikke gjort likevel" : `${ikon("bestilt", "")}Marker som gjort`}</button></div>
       ${g ? `<p class="krolle">Gjort${hvem ? " av " + esc(hvem) : ""} · ${esc(naar)}</p>` : ""}
       <p class="krolle fv-kilde">${o.hend ? "Fra reiseplanen" : `Fra «${esc((D.forReise && D.forReise.kilde) || "huskelista")}»`} · krysset vises for hele familien</p>`;
