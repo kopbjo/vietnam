@@ -2313,6 +2313,8 @@ details.praktiskfold > .innhold > section.kort { box-shadow: none; border: .5px 
 .gj-gjest span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .gj-gjest small { color: var(--dempet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gj-fjern { color: var(--rod); min-width: 44px; justify-content: center; }
+.gj-utv { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-size: 13.5px; color: var(--tekst); }
+.gj-utv input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--aksent); }
 .gj-ny-t { margin: 16px 0 8px; font-size: 1rem; }
 .gj-ny { display: flex; flex-direction: column; gap: 8px; }
 .gj-ny input { border: 1px solid var(--linje); border-radius: 12px; padding: 11px 12px; font: inherit; background: var(--flate); color: var(--tekst); }

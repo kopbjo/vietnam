@@ -129,6 +129,9 @@
           const d = await fs("GET", `/gjest/${INN.g}/oppsett/reise`);
           if (d) { const j = felt(d).j; if (JSON.stringify(DATA.opp) !== j) { DATA.opp = JSON.parse(j); endret = true; } }
           sistOppsett = Date.now();
+          let u = null;
+          try { const x = await fs("GET", `/gjest/${INN.g}/utvidet/info`); if (x) u = JSON.parse(felt(x).j); } catch (e) { if (e.status !== 403) throw e; }
+          if (JSON.stringify(DATA.utv || null) !== JSON.stringify(u)) { DATA.utv = u; endret = true; }
         }
         const r = await Promise.all(["kort", "lik", "hilsen"].map(sporring));
         endret = endret || r.some(Boolean);
@@ -211,6 +214,9 @@
     dag: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 9h16M15 13l3 3"/></svg>',
     kart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg>',
     album: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18"/></svg>',
+    tlf: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h2.6l1.4 4.2-2 1.5a12 12 0 0 0 6.2 6.2l1.5-2 4.2 1.4v2.6a2.1 2.1 0 0 1-2.3 2.1A17.4 17.4 0 0 1 4.5 5.8 2.1 2.1 0 0 1 6.6 3.5Z"/></svg>',
+    fly: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 21h2l4-7.5h4.2a1.5 1.5 0 0 0 0-3h-4.2l-4-7.5h-2l2 7.5H8L6.5 8.5H4.8l1 3.5-1 3.5h1.7L8 13.5h4.5l-2 7.5Z"/></svg>',
+    hus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5.5h4V20"/></svg>',
   };
   const frim = (b, txt, v, stil = "") => `<div class="frim" style="${stil}" aria-hidden="true"><div class="i" ${b ? `data-fb="${esc(b)}"` : ""}><span>${esc(txt)}</span><em>${esc(v)}</em></div></div>`;
   let stN = 0;
@@ -598,7 +604,8 @@
   const nav = (side) => `<nav class="nav" aria-label="Meny">
       <a href="#/" ${side === "" || side === "dag" ? 'aria-current="page"' : ""}>${IK.dag}<span>Dagens kort</span></a>
       <a href="#/rute" ${side === "rute" ? 'aria-current="page"' : ""}>${IK.kart}<span>Reiseruten</span></a>
-      <a href="#/album" ${side === "album" ? 'aria-current="page"' : ""}>${IK.album}<span>Albumet</span></a></nav>`;
+      <a href="#/album" ${side === "album" ? 'aria-current="page"' : ""}>${IK.album}<span>Albumet</span></a>${DATA.utv ? `
+      <a href="#/kontakt" ${side === "kontakt" ? 'aria-current="page"' : ""}>${IK.tlf}<span>Kontakt</span></a>` : ""}</nav>`;
   const mast = (side) => `<header class="mast"><div class="t">${tittelHtml()}${flagg("flagg mast-flagg")}</div>${nav(side)}<button class="meg" data-meg title="${esc(INN.n || INN.e)}" aria-label="Innlogget som ${esc(INN.n || INN.e)}">${esc((INN.n || INN.e || "?").charAt(0).toUpperCase())}</button></header>`;
 
   function rutelinje(d) {
@@ -768,6 +775,43 @@
         : `<div class="tomt"><h2>Albumet er tomt ennå</h2><p>Bildene samles her etter hvert som postkortene kommer.</p></div>`}
       ${bunntekst()}</main></div></div>`;
   }
+  // ---------- reiserute og kontakt (v103): bare for gjester med «Utvidet info» – reglene stopper alle andre ----------
+  const fet = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  const telHref = (t) => "tel:" + String(t).replace(/[^\d+]/g, "");
+  const waHref = (t) => "https://wa.me/" + String(t).replace(/\D/g, "");
+  const dKort = (d) => new Intl.DateTimeFormat("nb-NO", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(dt(d)).replace(/\./g, "");
+  const dSpenn = (a, b) => (!a ? "" : !b || a === b ? dKort(a) : periode({ fra: a, til: b }));
+  function ruteRad(x, d) {
+    if (x.type === "fly") {
+      const no = x.depNo || x.arrNo ? `<small class="ut-no">Norsk tid: ${esc(x.depNo || x.dep)}–${esc(x.arrNo || x.arr)}${x.arrNoDag !== x.d ? " (neste dag)" : ""}</small>` : "";
+      const ferdig = x.dagTil < d;
+      return `<li class="ut-fly${ferdig ? " ferdig" : ""}"><div class="ut-d">${esc(dKort(x.d))}</div><div class="ut-i">${IK.fly}</div><div class="ut-x">
+        <b>${esc(x.fra)} → ${esc(x.til)}</b><span>${esc(x.id)} · ${esc(x.dep)}–${esc(x.arr)}${x.dagTil !== x.d ? " (neste dag)" : ""} lokal tid</span>${no}
+        <a class="ut-folg" href="https://www.flightradar24.com/data/flights/${esc(x.id.toLowerCase())}" target="_blank" rel="noopener">Følg flyet ↗</a></div></li>`;
+    }
+    if (x.type === "hjem") return `<li class="ut-bo ut-hjem${x.d < d ? " ferdig" : ""}"><div class="ut-d">${esc(dKort(x.d))}</div><div class="ut-i">${IK.hus}</div><div class="ut-x"><b>${esc(x.tekst)}</b></div></li>`;
+    const naa = x.d <= d && d < x.til, ferdig = x.til <= d;
+    return `<li class="ut-bo${naa ? " naa" : ""}${ferdig ? " ferdig" : ""}"><div class="ut-d">${esc(periode({ fra: x.d, til: x.til }))}${naa ? `<em>Her er vi nå</em>` : ""}</div><div class="ut-i">${IK.hus}</div><div class="ut-x">
+      <b class="ut-sted">${esc(x.sted)}</b>${x.om ? `<span>${esc(x.om)}</span>` : ""}${x.merk ? `<span class="ut-merk">${esc(x.merk)}</span>` : ""}
+      <div class="ut-hot"><b>${esc(x.hotell)}</b><span>${esc(x.adr)}</span>${(x.nr || []).map(([t, n]) => `<a href="${t === "wa" ? waHref(n) : telHref(n)}"${t === "wa" ? ' target="_blank" rel="noopener"' : ""}>${t === "wa" ? "WhatsApp " : ""}${esc(n)}</a>`).join("")}</div></div></li>`;
+  }
+  function sideKontakt() {
+    const U = DATA.utv;
+    if (!U) return `<div class="ramme">${mast("kontakt")}<main class="utside"><div class="tomt"><h2>Ikke tilgjengelig</h2><p>Denne siden er ikke delt med deg.</p></div>${bunntekst()}</main></div>`;
+    const d = idag();
+    const dek = (U.dekning || []).filter(([a, b]) => !b || b >= d);
+    return `<div class="ramme">${mast("kontakt")}<main class="utside"><div class="ut-topp"><div><h1>Reiserute og kontakt</h1><p class="sub">Bare for de nærmeste · oppdatert ${esc(pen(U.oppdatert, false))}</p></div><button class="ut-skrivut" data-skrivut>Skriv ut</button></div>
+      <section class="ut-kort"><h2>Slik når du oss</h2>
+        <div class="ut-pers">${(U.kontakt || []).map((p) => `<div class="ut-p"><b>${esc(p.n)}</b><span class="ut-nr">${esc(p.t)}</span><div class="ut-kn"><a class="knapp ut-wa" href="${waHref(p.t)}" target="_blank" rel="noopener">WhatsApp</a><a class="knapp" href="${telHref(p.t)}">Ring</a></div></div>`).join("")}</div>
+        <ol class="ut-steg">${(U.steg || []).map((t) => `<li>${fet(t)}</li>`).join("")}</ol>
+        <p class="ut-tid">${esc(U.tid || "")} <span class="ut-klokke">Klokka i Vietnam nå: <b>${esc(kl(TZ()))}</b></span></p>
+        ${dek.length ? `<h3>Her har vi lite dekning</h3><ul class="ut-dek">${dek.map(([a, b, t]) => `<li>${a ? `<b>${esc(dSpenn(a, b))}:</b> ` : ""}${esc(t)}</li>`).join("")}</ul>` : ""}
+      </section>
+      <section class="ut-kort"><h2>Reiseruta</h2><p class="ut-hjelp">Hotellene kan ringes hvis du ikke får tak i oss. Tidene står i lokal tid der flyet går fra og lander.</p><ol class="ut-rute">${(U.rute || []).map((x) => ruteRad(x, d)).join("")}</ol></section>
+      <section class="ut-kort"><h2>Viktige numre</h2><div class="ut-numre">${(U.numre || []).map((x) => `<div><b>${esc(x.n)}</b><a href="${telHref(x.t)}">${esc(x.t)}</a><span>${esc(x.m || "")}</span></div>`).join("")}</div></section>
+      ${U.svindel ? `<section class="ut-kort ut-svindel"><h2>Pass på svindel</h2><p>${esc(U.svindel)}</p></section>` : ""}
+      ${bunntekst()}</main></div>`;
+  }
   const bunntekst = () => `<p class="bunntekst">Logget inn som ${esc(INN.n || INN.e)} · <button data-loggut>Logg ut</button></p>`;
 
   // ---------- bruk: enkel besøksstatistikk for familien ----------
@@ -837,7 +881,7 @@
     if (!OPP || !INN || !INN.g) { visInngang(FEIL_INN); FEIL_INN = ""; return; }
     document.title = tittel();
     const r = rute(), y = window.scrollY, kar = $(".karusell"), kx = kar ? kar.scrollLeft : 0, sammeSide = tegn.sist === location.hash;
-    app.innerHTML = r.side === "rute" ? sideRute() : r.side === "album" ? sideAlbum(r.a) : r.side === "dag" && r.a ? sideDag(r.a) : sideHjem();
+    app.innerHTML = r.side === "rute" ? sideRute() : r.side === "album" ? sideAlbum(r.a) : r.side === "dag" && r.a ? sideDag(r.a) : r.side === "kontakt" ? sideKontakt() : sideHjem();
     fyllAlle();
     brettEtterTegn();
     if (!BR.startet) { BR.startet = true; BR.vis = document.visibilityState === "visible"; BR.synlig = Date.now(); brTell("o"); }
@@ -909,8 +953,9 @@
     document.addEventListener("keydown", tast);
   }
   document.addEventListener("click", (e) => {
-    const t = e.target.closest && e.target.closest("[data-lik],[data-snu],[data-send],[data-slett],[data-stor],[data-hopp],[data-loggut],[data-meg]");
+    const t = e.target.closest && e.target.closest("[data-lik],[data-snu],[data-send],[data-slett],[data-stor],[data-hopp],[data-loggut],[data-meg],[data-skrivut]");
     if (!t) return;
+    if (t.hasAttribute("data-skrivut")) { window.print(); return; }
     if (t.dataset.lik) likToggle(t.dataset.lik, t);
     else if (t.dataset.snu) {
       const id = t.dataset.snu, el = $(`#k-${CSS.escape(id)} .pkort`); if (!el) return;

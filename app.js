@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 102, tid: "2026-11-27 kl. 20:15" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 103, tid: "2026-11-29 kl. 17:00" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -3919,6 +3919,15 @@
       if (vil) sendt[id] = { sig, b: vil.b }; else delete sendt[id];
       lagreSendt();
     }
+    // v103: «Reiserute og kontakt» – leses bare av gjester med «Utvidet info» (se reglene)
+    const U = D.synk.gjestUtvidet;
+    if (U && voksneIds().includes(m)) {
+      const u = JSON.stringify(U);
+      if (sendt._utv !== u) {
+        try { await fsKall(":commit", { writes: [gjSkriv(`${gjStier().g}/utvidet/info`, { j: u })] }); sendt._utv = u; lagreSendt(); GJS.utvRegler = false; }
+        catch (e) { if (!/ 403$/.test(e.message)) throw e; if (!GJS.utvRegler) { GJS.utvRegler = true; if (rute().side === "gjester" && $("#overlay").hidden && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); } } }
+      }
+    }
   }
   // Likes og hilsener fra gjestene (bare det som er nytt siden sist; ingenting slettes – det skjules med v = 0 / x = true)
   async function gjHent(tving) {
@@ -4061,14 +4070,16 @@
     const G = GJS.gjester, ok = GJS.status === "ok";
     let h = tittel("Gjestesiden", `«${gjTittel()}» – postkort fra Dagens bilde`);
     h += `<section class="kort gj-intro"><p>Gjestene ser bildene dere deler i <b>Dagens bilde</b> som postkort, og kan trykke ♥ og skrive hilsener. Det de skriver, ser dere under bildene i Dagens beste og i Reisedagboka.</p>
-      <p class="krolle">Hver av dere velger selv: «Del også med gjestene» står på når du velger bildet, og kan slås av.</p></section>`;
+      <p class="krolle">Hver av dere velger selv: «Del også med gjestene» står på når du velger bildet, og kan slås av.</p>
+      <p class="krolle">Gjester med <b>Reiserute og kontakt</b> på ser i tillegg en egen side med telefonnumrene til de voksne, hotellene, flyene og viktige numre. Ingen andre gjester ser den.</p></section>`;
+    if (GJS.utvRegler) h += `<section class="kort gj-oppsett"><p class="gj-adv">«Reiserute og kontakt» trenger nye regler i Firebase: Firestore Database → Rules → slett alt → lim inn → Publish.</p><div class="knapper"><button class="kb tel" data-gjregler>Kopier reglene</button><a class="kb" href="https://console.firebase.google.com/project/${esc(D.synk.prosjekt)}/firestore/rules" target="_blank" rel="noopener">Åpne Rules ↗</a><button class="kb" data-gjtest>Sjekk oppsettet</button></div></section>`;
     if (!ok) h += `<section class="kort gj-oppsett"><h2>Oppsett i Firebase (én gang)</h2>${GJS.status === "regler" ? `<p class="gj-adv">Reglene i Firebase er ikke oppdatert ennå – derfor deles ingenting med gjestene.</p>` : `<p class="krolle">Gjøres én gang, fra mobil eller PC. Logg inn i Firebase-konsollen med Google-kontoen der prosjektet ligger.</p>`}
       <ol class="gj-steg"><li><b>Slå på e-post og passord:</b> Authentication → Sign-in method → Add new provider → <i>Email/Password</i> → slå på (ikke «Email link») → Save.<br><a href="https://console.firebase.google.com/project/${esc(D.synk.prosjekt)}/authentication/providers" target="_blank" rel="noopener">Åpne Authentication ↗</a></li>
       <li><b>Lim inn nye regler:</b> Firestore Database → Rules → slett alt → lim inn → Publish.<br><button class="kb tel" data-gjregler>Kopier reglene</button> <a href="https://console.firebase.google.com/project/${esc(D.synk.prosjekt)}/firestore/rules" target="_blank" rel="noopener">Åpne Rules ↗</a></li>
       <li><b>Kom tilbake hit</b> og trykk <button class="kb" data-gjtest>Sjekk oppsettet</button></li></ol></section>`;
     h += `<div class="seksjonstittel">Gjester${G ? ` (${G.length})` : ""}</div><section class="kort">`;
     h += !G ? `<p class="krolle" id="gjListe">${navigator.onLine ? "Henter gjestelista …" : "Uten nett – gjestelista vises når dere har nett."}</p>`
-      : G.length ? `<div class="gj-liste">${G.map((g) => `<div class="gj-gjest"><span><b>${esc(g.n)}</b><small>${esc(g.e)}</small></span><button class="kb" data-gjinv="${esc(g.e)}">Invitasjon</button><button class="kb gj-fjern" data-gjfjern="${esc(g.e)}" aria-label="Fjern ${esc(g.n)}">${ikon("slett", "")}</button></div>`).join("")}</div>`
+      : G.length ? `<div class="gj-liste">${G.map((g) => `<div class="gj-gjest"><span><b>${esc(g.n)}</b><small>${esc(g.e)}</small><label class="gj-utv"><input type="checkbox" data-gjutv="${esc(g.e)}"${g.u ? " checked" : ""}>Reiserute og kontakt</label></span><button class="kb" data-gjinv="${esc(g.e)}">Invitasjon</button><button class="kb gj-fjern" data-gjfjern="${esc(g.e)}" aria-label="Fjern ${esc(g.n)}">${ikon("slett", "")}</button></div>`).join("")}</div>`
       : `<p class="krolle">Ingen gjester ennå.</p>`;
     if (!G && GJS.listeForsok && Date.now() - GJS.listeForsok > 3000) h = h.replace("Henter gjestelista …", GJS.status === "regler" ? "Gjestelista kan ikke vises før oppsettet over er gjort." : "Fikk ikke hentet gjestelista.");
     h += `<h3 class="gj-ny-t">Inviter en gjest</h3><div class="gj-ny"><input id="gjNavn" maxlength="40" placeholder="Navn (vises på kortene, f.eks. Mormor)" autocomplete="off"><input id="gjEpost" type="email" inputmode="email" placeholder="E-post" autocomplete="off"><button class="kb tel" data-gjny>Inviter</button></div>
@@ -4089,7 +4100,7 @@
       else throw new Error("Fikk ikke laget kontoen (" + (k || r.status) + ").");
     }
     await gjMedlem();
-    await fsKall(":commit", { writes: [gjSkriv(`reise/${D.synk.familie}/gjester/${e}`, { n }), gjSkriv(`inngang/${e}`, { g: GJ(), n })] });
+    await fsKall(":commit", { writes: [gjSkriv(`reise/${D.synk.familie}/gjester/${e}`, { n }, ["n"]), gjSkriv(`inngang/${e}`, { g: GJ(), n })] }); // v103: maske beholder «Utvidet info»
     return nyKonto ? pw : "";
   }
   document.addEventListener("click", async (ev) => {
@@ -4101,7 +4112,7 @@
     if (t.hasAttribute("data-gjkopier")) { try { await navigator.clipboard.writeText(($("#gjInv") || {}).textContent || ""); toast("Kopiert"); } catch { toast("Fikk ikke kopiert – merk teksten og kopier", 3000, "feil"); } return; }
     if (t.hasAttribute("data-gjtest")) {
       t.disabled = true; lagre.set("vn.gjMedlem", "");
-      try { await gjHentGjester(); gjStatus("ok"); toast("Alt er på plass ✓"); gjSynk(); }
+      try { await gjHentGjester(); gjStatus("ok"); toast("Alt er på plass ✓"); const ss = (() => { try { return JSON.parse(lagre.get("vn.gjSendt") || "{}") || {}; } catch { return {}; } })(); delete ss._utv; lagre.set("vn.gjSendt", JSON.stringify(ss)); GJS.utvRegler = false; gjSynk(); }
       catch (e) { gjStatus(/ 403$/.test(e.message) ? "regler" : GJS.status); toast(/ 403$/.test(e.message) ? "Reglene er ikke på plass ennå – se steg 2" : "Fikk ikke sjekket – har du nett?", 4000, "feil"); }
       tegnPaaNytt(); return;
     }
@@ -4120,6 +4131,25 @@
       try { const pw = await gjInviter(n, e); gjStatus("ok"); try { await gjHentGjester(); } catch {} tegnPaaNytt(); gjVisInvitasjon(n, e, pw, true); }
       catch (er) { t.disabled = false; t.textContent = "Inviter"; toast(/ 403$/.test(er.message) ? "Reglene i Firebase er ikke på plass ennå" : er.message, 4500, "feil"); if (/ 403$/.test(er.message)) { gjStatus("regler"); tegnPaaNytt(); } }
     }
+  });
+
+  // v103: «Reiserute og kontakt» per gjest (u = true på gjestelista)
+  document.addEventListener("change", async (ev) => {
+    const c = D && ev.target.closest && ev.target.closest("[data-gjutv]"); if (!c) return;
+    const e = c.dataset.gjutv, paa = c.checked, g = (GJS.gjester || []).find((x) => x.e === e);
+    c.disabled = true;
+    try {
+      await gjMedlem();
+      await fsKall(":commit", { writes: [gjSkriv(`reise/${D.synk.familie}/gjester/${e}`, { u: paa }, ["u"])] });
+      if (g) g.u = paa;
+      toast(paa ? `${g ? g.n : e} ser nå reiserute og kontakt` : `${g ? g.n : e} ser ikke lenger reiserute og kontakt`);
+      if (paa) gjSynk();
+    } catch (er) {
+      c.checked = !paa;
+      if (/ 403$/.test(er.message)) { GJS.utvRegler = true; toast("Lim inn de nye reglene i Firebase først", 4000, "feil"); if (rute().side === "gjester") { const y = window.scrollY; vis(); window.scrollTo(0, y); } }
+      else toast(navigator.onLine ? "Fikk ikke lagret – prøv igjen" : "Uten nett – prøv igjen senere", 3500, "feil");
+    }
+    c.disabled = false;
   });
 
   // ---------- DAGENS BESTE (v44): én linje per person per reisedag – blir en felles reisedagbok ----------
