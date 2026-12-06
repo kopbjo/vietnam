@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 104, tid: "2026-11-29 kl. 19:15" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 105, tid: "2026-12-06 kl. 11:40" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -3890,7 +3890,7 @@
   function gjOppsett() {
     const o = gjO(), navn = o.navn || {}, kort = o.kort || {};
     const st = D.steder.filter((s) => s.vaer && s.vaer.lat && !(o.utenom || []).includes(s.id)).map((s) => ({ id: s.id, navn: navn[s.id] || s.navn, kort: kort[s.id] || navn[s.id] || s.navn, fra: s.fra, til: s.til, lat: s.vaer.lat, lon: s.vaer.lon, inn: (o.inn || {})[s.id] || null }));
-    return { tittel: gjTittel(), tz: "Asia/Ho_Chi_Minh", start: start(), slutt: slutt(), personer: D.personer.map((p) => ({ id: p.id, navn: p.navn })), steder: st, fra: o.fra || null, hjem: o.hjem || null, etapper: o.etapper || null, norge: o.norge || null, om: o.om || null }; // v98: reisebrettet
+    return { tittel: gjTittel(), tz: "Asia/Ho_Chi_Minh", start: start(), slutt: slutt(), personer: D.personer.map((p) => ({ id: p.id, navn: p.navn })), steder: st, fra: o.fra || null, hjem: o.hjem || null, etapper: o.etapper || null, norge: o.norge || null, om: o.om || null, kontakt: o.kontakt || null }; // v98: reisebrettet · v105: forenklet kontakt for alle gjester
   }
   // Mine egne bilder → gjestesiden. Alt annet (andres bilder) deles av deres egne telefoner.
   async function gjSend() {
@@ -4072,7 +4072,7 @@
     let h = tittel("Gjestesiden", `«${gjTittel()}» – postkort fra Dagens bilde`);
     h += `<section class="kort gj-intro"><p>Gjestene ser bildene dere deler i <b>Dagens bilde</b> som postkort, og kan trykke ♥ og skrive hilsener. Det de skriver, ser dere under bildene i Dagens beste og i Reisedagboka.</p>
       <p class="krolle">Hver av dere velger selv: «Del også med gjestene» står på når du velger bildet, og kan slås av.</p>
-      <p class="krolle">Gjester med <b>Reiserute og kontakt</b> på ser i tillegg en egen side med telefonnumrene til de voksne, hotellene, flyene og viktige numre. Ingen andre gjester ser den.</p></section>`;
+      <p class="krolle">Alle gjester ser en enkel <b>Kontakt</b>-side: at vi bruker WhatsApp på turen, og mobilnumrene til de voksne. Gjester med <b>Reiserute og kontakt</b> på ser i stedet hele siden – også hotellene, flyene og viktige numre. Ingen andre gjester ser den.</p></section>`;
     if (GJS.utvRegler) h += `<section class="kort gj-oppsett"><p class="gj-adv">«Reiserute og kontakt» trenger nye regler i Firebase: Firestore Database → Rules → slett alt → lim inn → Publish.</p><div class="knapper"><button class="kb tel" data-gjregler>Kopier reglene</button><a class="kb" href="https://console.firebase.google.com/project/${esc(D.synk.prosjekt)}/firestore/rules" target="_blank" rel="noopener">Åpne Rules ↗</a><button class="kb" data-gjtest>Sjekk oppsettet</button></div></section>`;
     if (!ok) h += `<section class="kort gj-oppsett"><h2>Oppsett i Firebase (én gang)</h2>${GJS.status === "regler" ? `<p class="gj-adv">Reglene i Firebase er ikke oppdatert ennå – derfor deles ingenting med gjestene.</p>` : `<p class="krolle">Gjøres én gang, fra mobil eller PC. Logg inn i Firebase-konsollen med Google-kontoen der prosjektet ligger.</p>`}
       <ol class="gj-steg"><li><b>Slå på e-post og passord:</b> Authentication → Sign-in method → Add new provider → <i>Email/Password</i> → slå på (ikke «Email link») → Save.<br><a href="https://console.firebase.google.com/project/${esc(D.synk.prosjekt)}/authentication/providers" target="_blank" rel="noopener">Åpne Authentication ↗</a></li>
@@ -5071,6 +5071,7 @@
   // ---------- varsel: kort som glir ned fra toppen (oppdateringer) ----------
   // Nytt i hver appversjon – vises i varselet etter oppdatering (maks tre siste). Legg til én kort linje per ny versjon.
   const NYTT = {
+    105: "Gjestesiden: alle gjester ser nå en enkel Kontakt-side – at vi bruker WhatsApp på turen, og mobilnumrene til de voksne",
     100: "Mer: hele reisen som PDF – last ned til telefonen som reserve uten nett",
     99: "Pakkeliste: nye ting som legges inn hjemmefra, dukker nå opp også i lister du har endret selv",
     80: "Klesvask: tips om gode dager, «Vis til vaskeriet» og påminnelse om henting · «Fortsett i Google Translate» på kortene vi viser til vietnamesere · «Legg til» med ikoner",

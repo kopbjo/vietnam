@@ -604,7 +604,7 @@
   const nav = (side) => `<nav class="nav" aria-label="Meny">
       <a href="#/" ${side === "" || side === "dag" ? 'aria-current="page"' : ""}>${IK.dag}<span>Dagens kort</span></a>
       <a href="#/rute" ${side === "rute" ? 'aria-current="page"' : ""}>${IK.kart}<span>Reiseruten</span></a>
-      <a href="#/album" ${side === "album" ? 'aria-current="page"' : ""}>${IK.album}<span>Albumet</span></a>${DATA.utv ? `
+      <a href="#/album" ${side === "album" ? 'aria-current="page"' : ""}>${IK.album}<span>Albumet</span></a>${DATA.utv || (DATA.opp && DATA.opp.kontakt) ? `
       <a href="#/kontakt" ${side === "kontakt" ? 'aria-current="page"' : ""}>${IK.tlf}<span>Kontakt</span></a>` : ""}</nav>`;
   const mast = (side) => `<header class="mast"><div class="t">${tittelHtml()}${flagg("flagg mast-flagg")}</div>${nav(side)}<button class="meg" data-meg title="${esc(INN.n || INN.e)}" aria-label="Innlogget som ${esc(INN.n || INN.e)}">${esc((INN.n || INN.e || "?").charAt(0).toUpperCase())}</button></header>`;
 
@@ -795,8 +795,20 @@
       <b class="ut-sted">${esc(x.sted)}</b>${x.om ? `<span>${esc(x.om)}</span>` : ""}${x.merk ? `<span class="ut-merk">${esc(x.merk)}</span>` : ""}
       <div class="ut-hot"><b>${esc(x.hotell)}</b><span>${esc(x.adr)}</span>${(x.nr || []).map(([t, n]) => `<a href="${t === "wa" ? waHref(n) : telHref(n)}"${t === "wa" ? ' target="_blank" rel="noopener"' : ""}>${t === "wa" ? "WhatsApp " : ""}${esc(n)}</a>`).join("")}</div></div></li>`;
   }
+  // v105: forenklet kontaktside for alle gjester (oppsett/reise.kontakt) – bare navn, nummer og WhatsApp
+  function sideKontaktEnkel(K) {
+    return `<div class="ramme">${mast("kontakt")}<main class="utside"><div class="ut-topp"><div><h1>Kontakt</h1><p class="sub">Slik når du oss på turen</p></div></div>
+      <section class="ut-kort"><h2>${esc(K.overskrift || "Kontakt")}</h2>
+        <div class="ut-pers">${(K.personer || []).map((p) => `<div class="ut-p"><b>${esc(p.n)}</b><span class="ut-nr">${esc(p.t)}</span><div class="ut-kn"><a class="knapp ut-wa" href="${waHref(p.t)}" target="_blank" rel="noopener">WhatsApp</a></div></div>`).join("")}</div>
+        <ol class="ut-steg">${(K.steg || []).map((t) => `<li>${fet(t)}</li>`).join("")}</ol>
+        ${K.tid ? `<p class="ut-tid">${esc(K.tid)} <span class="ut-klokke">Klokka i Vietnam nå: <b>${esc(kl(TZ()))}</b></span></p>` : ""}
+      </section>
+      ${K.svindel ? `<section class="ut-kort ut-svindel"><h2>Pass på svindel</h2><p>${esc(K.svindel)}</p></section>` : ""}
+      ${bunntekst()}</main></div>`;
+  }
   function sideKontakt() {
     const U = DATA.utv;
+    if (!U && DATA.opp && DATA.opp.kontakt) return sideKontaktEnkel(DATA.opp.kontakt);
     if (!U) return `<div class="ramme">${mast("kontakt")}<main class="utside"><div class="tomt"><h2>Ikke tilgjengelig</h2><p>Denne siden er ikke delt med deg.</p></div>${bunntekst()}</main></div>`;
     const d = idag();
     const dek = (U.dekning || []).filter(([a, b]) => !b || b >= d);
