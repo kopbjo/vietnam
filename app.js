@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 105, tid: "2026-12-06 kl. 11:40" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 106, tid: "2026-12-11 kl. 14:30" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -2204,9 +2204,12 @@
   // D.pakking.nye = { liste: { navn: ms } } – når linja kom inn i originalen; D.pakking.ver = nyeste ms. Posten husker hvor langt
   // den er flettet (f). Poster uten f er fra før v99 og får alt som er kommet til siden redigering ble mulig. Det brukeren selv har
   // lagt til, endret eller fjernet røres ikke – en linje som fjernes etter flettingen, kommer ikke tilbake.
+  // v106: med synk flettes det bare rett etter at synk() har hentet det som er nytt i databasen. Før kunne en telefon flette inn i en
+  // gammel lokal kopi (f.eks. når ny reiseinfo kom i bakgrunnen), lagre den som nyest og dermed overskrive nyere endringer fra en annen telefon.
   let pakkFlettet = -1;
-  function pakkFlett() {
-    const P = D && D.pakking, nye = P && P.nye; if (!nye || pakkRediger) return;
+  function pakkFlett() { // gir true hvis noe ble flettet inn
+    const P = D && D.pakking, nye = P && P.nye; if (!nye || pakkRediger) return false;
+    let flettet = false;
     const ver = P.ver || 0, lik = (x) => String(x || "").trim().toLowerCase();
     for (const [l, p] of Object.entries(egneKart())) {
       const n = nye[l], fra = p.f || 0; if (!n || fra >= ver) continue;
@@ -2223,12 +2226,13 @@
         for (let j = i + 1; j < og.ting.length && pos < 0; j++) { const k = finn(og.ting[j]); if (k >= 0) pos = k; }
         gr.ting.splice(pos < 0 ? gr.ting.length : pos, 0, kopi(t)); har.add(lik(t.navn));
       });
-      if (g2) synkSett({ k: "l", l, g: g2, b: pakkHash(pakkOriginal(l)), f: ver });
+      if (g2) { synkSett({ k: "l", l, g: g2, b: pakkHash(pakkOriginal(l)), f: ver }); flettet = true; }
     }
     pakkFlettet = ver;
+    return flettet;
   }
   function pakkAktiv() {
-    pakkFlett();
+    if (!D.synk) pakkFlett(); // med synk: se synk()
     const P = D.pakking || { lister: {} }, m = meg();
     const runder = pakkRunder(), idag = idagISO();
     const runde = runder.find((x) => x.id === pakkRunde) || runder.find((x) => x.dato >= idag) || runder[runder.length - 1];
@@ -2382,12 +2386,13 @@
         await synkNokler();
         // Mens noen redigerer en liste, hentes ingenting nytt (da flytter ikke radene seg under fingeren). Egne endringer sendes likevel.
         const endret = pakkRediger ? false : await synkHent();
+        const flettet = pakkRediger ? false : pakkFlett(); // v106: flett først når det nyeste er hentet
         await synkSend();
         await brukSend();
         dbSend();
         gjSynk();
         synkLes().ok = Date.now(); synkLagre(); synkStatus("ok");
-        if (endret) synkOppdaterVisning();
+        if (endret || flettet) synkOppdaterVisning();
         if (B.endret) { B.endret = false; brukLagre(true); if (rute().side === "stat" && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); } }
       } catch (e) { synkStatus(navigator.onLine ? "feil" : "vent"); if (navigator.onLine) synkSnart(8000); } // nytt forsøk om litt
     })();
@@ -3532,7 +3537,7 @@
       ${UTTALE ? `<button class="fv-lyd" data-uttale="${i}" aria-label="Hør uttalen">${HOYTTALER}</button>` : ""}</section>`;
   }
   function pakkTall(pid) {
-    pakkFlett();
+    if (!D.synk) pakkFlett(); // med synk: se synk()
     const g = (egneKart()[pid] || {}).g || pakkOriginal(pid), navn = new Set();
     for (const gr of g || []) for (const t of gr.ting || []) if (t.navn) navn.add(t.navn);
     const r = idagISO() < start() ? "hjemme" : "vietnam", kr = (pakkLes()[r] || {})[pid] || {};
@@ -5071,6 +5076,7 @@
   // ---------- varsel: kort som glir ned fra toppen (oppdateringer) ----------
   // Nytt i hver appversjon – vises i varselet etter oppdatering (maks tre siste). Legg til én kort linje per ny versjon.
   const NYTT = {
+    106: "Pakkelista: nye linjer legges inn først når telefonen har hentet familiens siste endringer – så kommer ikke gamle linjer tilbake",
     105: "Gjestesiden: alle gjester ser nå en enkel Kontakt-side – at vi bruker WhatsApp på turen, og mobilnumrene til de voksne",
     100: "Mer: hele reisen som PDF – last ned til telefonen som reserve uten nett",
     99: "Pakkeliste: nye ting som legges inn hjemmefra, dukker nå opp også i lister du har endret selv",
@@ -6058,7 +6064,7 @@
     nyVenter = false;
     let ny;
     try { const p = await hentPakke(); ny = await dekrypter(K, p); } catch { visOppdLinje(); return; } // f.eks. nytt passord: last på nytt
-    D0 = D = ny; D = oppdBruk(D0); tpVarsel();
+    D0 = D = ny; D = oppdBruk(D0); tpVarsel(); synk(); // v106: henter og fletter pakkelistene
     if (trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); }
     varsel({ type: "info", tittel: "Ny reiseinfo", tekst: "Hentet i bakgrunnen", chips: [`<span class="vs-chip ny"><small>Reiseinfo</small><b>${esc(reiseinfoKort())}</b></span>`], ms: 4200 });
   }
