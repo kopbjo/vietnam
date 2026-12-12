@@ -11,11 +11,21 @@
     set(k, v) { try { localStorage.setItem(k, v); } catch {} },
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
-  const LS = { opp: "kg.oppsett", inn: "kg.inn", data: "kg.data", sett: "kg.sett" };
+  const LS = { opp: "kg.oppsett", inn: "kg.inn", data: "kg.data", sett: "kg.sett", tips: "kg.tips", svar: "kg.svar" };
   const lesJson = (k, std) => { try { return JSON.parse(lagre.get(k) || "null") || std; } catch { return std; } };
 
+  // ---------- enheten: iPhone/iPad, Android, åpnet fra hjemskjermen? ----------
+  const UA = navigator.userAgent || "";
+  const ER_IOS = /iPad|iPhone|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  const ER_ANDROID = /Android/.test(UA);
+  const I_ANNEN_APP = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|Snapchat/.test(UA); // lenken åpnet inne i en annen app: kan ikke legges på hjemskjermen derfra
+  const HJEMSKJERM = (() => { try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch { return false; } })();
+  // Android og PC får manifestet (installerbar). iPhone/iPad får det ikke: da lagrer «Legg til på Hjem-skjerm» adressen slik den står –
+  // med tilkoblingen i (se merkUrl) – og ikonet åpner riktig side selv om hjemskjerm-appen starter med tomt lager.
+  if (!ER_IOS) { const l = document.createElement("link"); l.rel = "manifest"; l.href = "manifest.webmanifest"; document.head.appendChild(l); }
+
   // ---------- tilkobling fra invitasjonslenken ----------
-  // #i=<base64url(JSON {k: apiKey, p: prosjekt, t: tittel, e: e-post})>
+  // #i=<base64url(JSON {k: apiKey, p: prosjekt, t: tittel, e: e-post})> – alene (invitasjonen) eller hengt på en side (#/album&i=…)
   function lesInvitasjon() {
     const m = location.hash.match(/[#&]i=([\w-]+)/);
     if (!m) return;
@@ -23,14 +33,25 @@
       const j = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))));
       if (j && j.k && j.p) lagre.set(LS.opp, JSON.stringify({ k: j.k, p: j.p, t: j.t || "", e: j.e || "" }));
     } catch {}
-    history.replaceState(null, "", location.pathname + "#/");
+    const rest = location.hash.replace(/[#&]i=[\w-]+/, "");
+    history.replaceState(null, "", location.pathname + (!HJEMSKJERM && rest.startsWith("#/") ? rest : "#/"));
   }
   lesInvitasjon();
   let OPP = lesJson(LS.opp, null); // {k, p, t, e}
   let INN = lesJson(LS.inn, null); // {rt, e, uid, g, n}
   const tom = () => ({ opp: null, kort: {}, lik: {}, hilsen: {}, s: {} });
   let DATA = lesJson(LS.data, tom());
-  const FORRIGE = Number(lagre.get(LS.sett) || 0); // forrige besøk: kort etter dette er «nye»
+  let FORRIGE = Number(lagre.get(LS.sett) || 0); // forrige besøk: kort etter dette er «nye»
+  const renHash = () => (location.hash || "#/").replace(/&i=[\w-]+$/, "");
+  const kobling = () => { // samme innhold som i invitasjonslenken (ingen passord, ingen innlogging)
+    try { const b = new TextEncoder().encode(JSON.stringify({ k: OPP.k, p: OPP.p, t: OPP.t || "", e: (INN && INN.e) || OPP.e || "" })); let s = ""; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); } catch { return ""; }
+  };
+  // iPhone/iPad i nettleseren: la tilkoblingen følge med i adressen, så ikonet på Hjem-skjermen vet hvor det skal
+  function merkUrl() {
+    if (!ER_IOS || HJEMSKJERM || !OPP || !INN || !INN.g) return;
+    const k = kobling(); if (!k) return;
+    try { history.replaceState(history.state, "", location.pathname + renHash() + "&i=" + k); } catch {}
+  }
   const API = () => `https://firestore.googleapis.com/v1/projects/${OPP.p}/databases/(default)/documents`;
   const ROT = () => `projects/${OPP.p}/databases/(default)/documents`;
 
@@ -205,6 +226,101 @@
   const likFor = (id) => Object.values(DATA.lik).filter((l) => l.p === id && l.v === 1).sort((a, b) => (a.s || 0) - (b.s || 0));
   const hilsenFor = (id) => Object.entries(DATA.hilsen).filter(([, h]) => h.p === id && !h.x).map(([hid, h]) => ({ hid, ...h })).sort((a, b) => (a.s || 9e15) - (b.s || 9e15));
   const erNy = (k) => FORRIGE && k.s > FORRIGE;
+  const erFam = (e) => /^familie:/.test(e || "");
+  const albumRekkef = (a, b) => (a.d === b.d ? rekkef(a, b) : a.d < b.d ? -1 : 1);
+
+  // ---------- svar til deg (v107): familiens hilsener på et kort etter at du selv har skrevet der ----------
+  // En familiehilsen regnes som svar til dem som har skrevet på kortet siden forrige familiehilsen (kommer det to svar på rad, gjelder begge de samme).
+  // Hva som er lest, huskes bare på enheten: {fra: bare svar nyere enn dette kan være uleste, sett: {hilsen-ID: 1}}.
+  let SV = lesJson(LS.svar, null);
+  if (!SV || typeof SV.fra !== "number") { SV = { fra: FORRIGE || Date.now(), sett: {} }; lagre.set(LS.svar, JSON.stringify(SV)); }
+  const NYSVAR = new Set(); // lest i denne økta – beholder markeringen til siden lukkes
+  function svarFor(id) {
+    const meg = minId(), ut = []; let venter = new Set(), sist = new Set();
+    for (const h of hilsenFor(id)) {
+      if (!h.s) continue;
+      if (erFam(h.e)) { if (venter.size) { sist = venter; venter = new Set(); } if (sist.has(meg)) ut.push(h); }
+      else venter.add(h.e);
+    }
+    return ut;
+  }
+  const ulesteSvar = (id) => svarFor(id).filter((h) => h.s > SV.fra && !SV.sett[h.hid]);
+  function svarLest(id) {
+    const U = ulesteSvar(id); if (!U.length) return;
+    for (const h of U) { SV.sett[h.hid] = 1; NYSVAR.add(h.hid); }
+    for (const hid of Object.keys(SV.sett)) if (!DATA.hilsen[hid]) delete SV.sett[hid];
+    lagre.set(LS.svar, JSON.stringify(SV));
+  }
+  const ogListe = (L) => (L.length < 2 ? L.join("") : L.slice(0, -1).join(", ") + " og " + L[L.length - 1]);
+
+  // ---------- siden sist (v107): det som er nytt siden forrige besøk, øverst på forsiden ----------
+  function sidenNaar(ms) {
+    const dag = (x) => { const d = new Date(x); return `${d.getFullYear()}-${to(d.getMonth() + 1)}-${to(d.getDate())}`; };
+    const n = mellom(dag(ms), dag(Date.now())), d = new Date(ms);
+    if (n <= 0) return `i dag kl. ${to(d.getHours())}:${to(d.getMinutes())}`;
+    if (n === 1) return "i går";
+    if (n < 7) return new Intl.DateTimeFormat("nb-NO", { weekday: "long" }).format(d);
+    return new Intl.DateTimeFormat("nb-NO", { day: "numeric", month: "long" }).format(d);
+  }
+  const kortLenke = (k, bak) => `#/dag/${esc(k.d)}/${esc(k.hvem)}${bak ? "/bak" : ""}`;
+  function sidenSistHtml() {
+    const K = synlig(), paa = new Map(K.map((k) => [k.id, k]));
+    const svar = K.flatMap((k) => ulesteSvar(k.id).map((h) => ({ h, k }))).sort((a, b) => b.h.s - a.h.s), svarId = new Set(svar.map((x) => x.h.hid));
+    const nyeKort = FORRIGE ? K.filter(erNy).sort(albumRekkef) : [];
+    const nyeHils = FORRIGE ? Object.entries(DATA.hilsen).filter(([hid, h]) => h && !h.x && paa.has(h.p) && h.e !== minId() && (h.s || 0) > FORRIGE && !svarId.has(hid)).map(([, h]) => h).sort((a, b) => b.s - a.s) : [];
+    if (!svar.length && !nyeKort.length && !nyeHils.length) return "";
+    const biter = [];
+    if (svar.length) {
+      const navn = [...new Set(svar.map((x) => x.h.n))];
+      biter.push(`<a class="ss-bit svar" href="${kortLenke(svar[0].k, true)}">${IK.brev}<span><b>${esc(ogListe(navn))}</b> har svart deg</span></a>`);
+    }
+    if (nyeKort.length) {
+      const dg = [...new Set(nyeKort.map((k) => k.d))], d0 = dager()[0];
+      const tekst = `<b>${nyeKort.length}</b> ${nyeKort.length === 1 ? "nytt kort" : "nye kort"}${dg.length > 1 ? ` fra ${dg.length} dager` : ""}`;
+      biter.push(dg.length === 1 && dg[0] === d0 ? `<button class="ss-bit" data-hopp="${esc(nyeKort[0].hvem)}">${IK.dag}<span>${tekst}</span></button>` : `<a class="ss-bit" href="#/dag/${esc(dg[0])}">${IK.dag}<span>${tekst}</span></a>`);
+    }
+    if (nyeHils.length) {
+      const k = paa.get(nyeHils[0].p);
+      biter.push(`<a class="ss-bit" href="${kortLenke(k, true)}">${IK.hjerte}<span><b>${nyeHils.length}</b> ${nyeHils.length === 1 ? "ny hilsen" : "nye hilsener"}</span></a>`);
+    }
+    return `<section class="ss" aria-label="Nytt siden sist"><h2>${FORRIGE ? `Siden sist <small>· ${esc(sidenNaar(FORRIGE))}</small>` : "Nytt til deg"}</h2><div class="ss-rad">${biter.join("")}</div></section>`;
+  }
+
+  // ---------- tips om hjemskjermen (v107): vises til det er gjort, skjult eller sett fire dager ----------
+  let TIPS = null, TIPS_AAPEN = false, INSTALLER = null;
+  function tipsVis() {
+    if (TIPS != null) return TIPS;
+    const T = lesJson(LS.tips, {}), d = new Date().toDateString();
+    if (HJEMSKJERM || I_ANNEN_APP || T.x) return (TIPS = false);
+    if (T.d !== d) { if ((T.n || 0) >= 4) return (TIPS = false); T.n = (T.n || 0) + 1; T.d = d; lagre.set(LS.tips, JSON.stringify(T)); }
+    return (TIPS = true);
+  }
+  const DEL_IKON = '<svg class="del-ikon" viewBox="0 0 24 24" aria-label="Del-knappen" role="img"><path d="M12 15V3.5M8 7l4-4 4 4M6.5 11H5.2A1.2 1.2 0 0 0 4 12.2v7.6A1.2 1.2 0 0 0 5.2 21h13.6a1.2 1.2 0 0 0 1.2-1.2v-7.6a1.2 1.2 0 0 0-1.2-1.2h-1.3"/></svg>';
+  const PLUSS_IKON = '<svg class="del-ikon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>';
+  function tipsHtml() {
+    if (!tipsVis()) return "";
+    let tittel, ingress, steg = "", knapp = "";
+    if (ER_IOS) {
+      tittel = "Legg postkortene på Hjem‑skjermen"; ingress = "Da er de ett trykk unna – som en app.";
+      steg = `<ol class="tips-steg"><li>Trykk på Del-knappen ${DEL_IKON} i nettleseren.<small>Ser du den ikke? Trykk på <b>•••</b> først.</small></li>
+        <li>Velg <b>Legg til på Hjem‑skjerm</b> ${PLUSS_IKON}<small>Bla litt ned i lista hvis du ikke ser det.</small></li>
+        <li>Åpne <b>Postkort</b> fra Hjem‑skjermen og logg inn én gang til.<small>Samme e-post og passord som i invitasjonen.</small></li></ol>`;
+      knapp = `<button class="knapp tips-vis" data-tips="vis" aria-expanded="${TIPS_AAPEN}">${TIPS_AAPEN ? "Skjul stegene" : "Vis hvordan"}</button>`;
+    } else if (ER_ANDROID) {
+      tittel = "Legg postkortene på startskjermen"; ingress = "Da er de ett trykk unna – som en app.";
+      steg = `<ol class="tips-steg"><li>Trykk på menyen <b>⋮</b> øverst til høyre i nettleseren.</li><li>Velg <b>Legg til på startskjermen</b> (eller <b>Installer app</b>).</li></ol>`;
+      knapp = INSTALLER ? `<button class="knapp tips-vis" data-tips="installer">Legg til nå</button>` : `<button class="knapp tips-vis" data-tips="vis" aria-expanded="${TIPS_AAPEN}">${TIPS_AAPEN ? "Skjul stegene" : "Vis hvordan"}</button>`;
+    } else {
+      tittel = "Lagre siden som bokmerke"; ingress = `Trykk <b>${/Mac/.test(UA) ? "⌘ D" : "Ctrl + D"}</b>, så finner du lett tilbake til postkortene.`;
+      if (INSTALLER) knapp = `<button class="knapp tips-vis" data-tips="installer">Installer som app</button>`;
+    }
+    return `<section class="tips${TIPS_AAPEN ? " åpen" : ""}" aria-label="Tips"><div class="tips-ikon" aria-hidden="true"><img src="ikon-180.png" alt="" width="44" height="44"></div>
+      <div class="tips-tekst"><h2>${tittel}</h2><p>${ingress}</p></div>
+      <div class="tips-knapper">${knapp}<button class="tips-lukk" data-tips="skjul" aria-label="Skjul tipset">Ikke nå</button></div>
+      ${TIPS_AAPEN ? steg : ""}</section>`;
+  }
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); INSTALLER = e; const el = $(".tips"); if (el) { const t = document.createElement("div"); t.innerHTML = tipsHtml(); if (t.firstElementChild) el.replaceWith(t.firstElementChild); } });
+  window.addEventListener("appinstalled", () => { INSTALLER = null; TIPS = false; lagre.set(LS.tips, JSON.stringify({ x: 1 })); const el = $(".tips"); if (el) el.remove(); });
 
   // ---------- grafikk ----------
   const IK = {
@@ -217,6 +333,10 @@
     tlf: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h2.6l1.4 4.2-2 1.5a12 12 0 0 0 6.2 6.2l1.5-2 4.2 1.4v2.6a2.1 2.1 0 0 1-2.3 2.1A17.4 17.4 0 0 1 4.5 5.8 2.1 2.1 0 0 1 6.6 3.5Z"/></svg>',
     fly: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 21h2l4-7.5h4.2a1.5 1.5 0 0 0 0-3h-4.2l-4-7.5h-2l2 7.5H8L6.5 8.5H4.8l1 3.5-1 3.5h1.7L8 13.5h4.5l-2 7.5Z"/></svg>',
     hus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5.5h4V20"/></svg>',
+    spill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l11-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>',
+    venstre: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    hoyre: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5 16 12l-6.5 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
   const frim = (b, txt, v, stil = "") => `<div class="frim" style="${stil}" aria-hidden="true"><div class="i" ${b ? `data-fb="${esc(b)}"` : ""}><span>${esc(txt)}</span><em>${esc(v)}</em></div></div>`;
   let stN = 0;
@@ -549,7 +669,7 @@
 
   // ---------- visninger ----------
   const app = $("#app");
-  const rute = () => { const [, side = "", a = "", b = ""] = (location.hash || "#/").split("/"); return { side, a: decodeURIComponent(a), b: decodeURIComponent(b) }; };
+  const rute = () => { const [, side = "", a = "", b = "", c = ""] = renHash().split("/"); return { side, a: decodeURIComponent(a), b: decodeURIComponent(b), c }; };
   const tittel = () => (DATA.opp && DATA.opp.tittel) || (OPP && OPP.t) || "Postkort fra reisen";
   function tittelHtml() {
     const t = tittel(), m = t.match(/^(#\S+)\s+(.*)$/);
@@ -567,16 +687,27 @@
         ${stempel("Post fra reisen", "★", "var(--lakk)", "left:56%;top:76%;transform:rotate(-12deg);opacity:.8")}
       </div><form class="inn-skjema" id="innskjema" novalidate>
         <div class="sup">Post fra reisen</div><h1>${tittelHtml().replace(/<\/b> <i>/, "</b><br><i>")}${flagg("flagg inn-flagg")}</h1>
-        ${OPP ? `<p class="ingress">Ett postkort fra hver av de reisende – hver dag. Logg inn med e-posten og passordet du fikk i invitasjonen.</p>
+        ${OPP ? `<p class="ingress">${HJEMSKJERM ? "Logg inn én gang til her, så husker appen deg. Bruk e-posten og passordet du fikk i invitasjonen." : "Ett postkort fra hver av de reisende – hver dag. Logg inn med e-posten og passordet du fikk i invitasjonen."}</p>
         <label class="felt"><span>E-post</span><input type="email" id="epost" autocomplete="username" inputmode="email" value="${esc(e)}" required></label>
         <label class="felt"><span>Passord</span><input type="password" id="passord" autocomplete="current-password" required></label>
         <button class="go" id="innknapp" type="submit">Åpne postkassen ${IK.brev}</button>
         <p class="feil" id="innfeil" role="alert">${esc(feil)}</p>
         <button type="button" class="lenkeknapp" id="glemt">Glemt passord?</button>`
-        : `<p class="ingress">Åpne lenken du fikk i invitasjonen (på SMS eller e-post) – da kommer du rett inn hit.</p>`}
+        : `<p class="ingress">Åpne lenken du fikk i invitasjonen (på SMS eller e-post) – da kommer du rett inn hit.</p>
+        <label class="felt"><span>… eller lim inn lenken her</span><input type="url" id="lenke" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…"></label>
+        <button class="go" id="innknapp" type="submit">Koble til ${IK.brev}</button>
+        <p class="feil" id="innfeil" role="alert">${esc(feil)}</p>`}
       </form></div>`;
     const f = $("#innskjema");
-    if (!OPP) return;
+    if (!OPP) {
+      f.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const m = $("#lenke").value.match(/[#&]i=([\w-]+)/);
+        if (!m) { $("#innfeil").textContent = "Fant ikke tilkoblingen i lenken. Kopier hele lenken fra invitasjonen."; return; }
+        location.hash = "#i=" + m[1];
+      });
+      return;
+    }
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const ep = $("#epost").value.trim(), pw = $("#passord").value, b = $("#innknapp"), fe = $("#innfeil");
@@ -620,7 +751,7 @@
     const navn = k.n || navnPaa(k.hvem), lik = likFor(k.id), jeg = lik.some((l) => l.e === minId()), hs = hilsenFor(k.id);
     const r = [-0.8, 0.6, -0.4, 0.9][nr % 4], sted = k.sted || (stedFor(k.d) || {}).navn || "";
     const likTekst = !lik.length ? "" : lik.length === 1 && jeg ? "♥ Du liker dette" : `♥ ${lik.slice(-2).map((l) => esc(l.e === minId() ? "deg" : l.n)).join(lik.length > 2 ? ", " : " og ")}${lik.length > 2 ? ` og ${lik.length - 2} ${lik.length - 2 === 1 ? "annen" : "andre"}` : ""}`;
-    const snudd = SNUDD.has(k.id);
+    const snudd = SNUDD.has(k.id), svar = svarFor(k.id), uSvar = ulesteSvar(k.id), svarId = new Set(svar.map((h) => h.hid));
     return `<div class="kortplass" id="k-${esc(k.id)}" data-hvem="${esc(k.hvem)}"><div class="pkort${snudd ? " snudd" : ""}" style="--r:${r}deg">
       <div class="side forside" ${snudd ? 'aria-hidden="true"' : ""}>
         ${erNy(k) ? `<span class="ny-merke">Ny</span>` : ""}
@@ -629,14 +760,14 @@
         <p class="tekst"><b>${esc(navn)}:</b> ${k.tekst ? esc(k.tekst) : `<span class="stille">…</span>`}</p>
         <div class="handlinger">
           <button class="knapp lik${jeg ? " på" : ""}" data-lik="${esc(k.id)}" aria-pressed="${jeg}" aria-label="${jeg ? "Du liker dette – trykk for å angre" : "Lik"}">${IK.hjerte}<span>${lik.length || ""}</span></button>
-          <button class="knapp" data-snu="${esc(k.id)}">${IK.brev}<span>${hs.length ? `${hs.length} ${hs.length === 1 ? "hilsen" : "hilsener"}` : "Skriv en hilsen"}</span></button>
+          <button class="knapp${uSvar.length ? " har-svar" : ""}" data-snu="${esc(k.id)}">${IK.brev}<span>${uSvar.length ? "Svar til deg" : hs.length ? `${hs.length} ${hs.length === 1 ? "hilsen" : "hilsener"}` : "Skriv en hilsen"}</span></button>
           <button class="snu" data-snu="${esc(k.id)}">${IK.snu}Snu kortet</button>
         </div>
         ${likTekst ? `<p class="likte">${likTekst}</p>` : ""}
       </div>
       <div class="side bakside" ${snudd ? "" : 'aria-hidden="true"'}>
         <div class="bak-topp"><h4>Hilsener til ${esc(navn)}${hs.length ? ` · ${hs.length}` : ""}</h4><button class="snu" data-snu="${esc(k.id)}">${IK.snu}Snu</button></div>
-        <div class="bak-innhold"><div class="hilsener">${hs.length ? hs.map((h) => `<div class="h${/^familie:/.test(h.e) ? " fam" : ""}"><b>${esc(h.n)}${h.s ? `<small>${esc(siden(h.s))}</small>` : ""}${h.e === minId() ? `<button class="slett" data-slett="${esc(h.hid)}">Slett</button>` : ""}</b>${esc(h.t)}</div>`).join("") : `<p class="ingen">Bli den første som skriver på kortet!</p>`}</div>
+        <div class="bak-innhold"><div class="hilsener">${hs.length ? hs.map((h) => `<div class="h${erFam(h.e) ? " fam" : ""}${svarId.has(h.hid) ? " svar" : ""}${NYSVAR.has(h.hid) || (svarId.has(h.hid) && h.s > SV.fra && !SV.sett[h.hid]) ? " nytt" : ""}"><b>${esc(h.n)}${svarId.has(h.hid) ? `<em class="svar-tag">svar til deg</em>` : ""}${h.s ? `<small>${esc(siden(h.s))}</small>` : ""}${h.e === minId() ? `<button class="slett" data-slett="${esc(h.hid)}">Slett</button>` : ""}</b>${esc(h.t)}</div>`).join("") : `<p class="ingen">Bli den første som skriver på kortet!</p>`}</div>
           <div class="adresse">${frim(k.b, utenAksent(sted), kortDato(k.d))}${stempel(sted, datoTekst(k.d), "currentColor", "transform:rotate(-10deg) scale(.8);transform-origin:0 0")}
             <div class="l">Til ${esc(navn)}</div><div class="l">${esc(utenAksent(sted))}</div><div class="l">Vietnam</div>${k.tekst ? `<p class="sitat">«${esc(k.tekst)}»</p>` : ""}</div></div>
         <div class="skriv"><textarea data-skriv="${esc(k.id)}" rows="1" maxlength="500" placeholder="Skriv på kortet …" aria-label="Skriv en hilsen til ${esc(navn)}">${esc(UTKAST.get(k.id) || "")}</textarea><button data-send="${esc(k.id)}" ${(UTKAST.get(k.id) || "").trim() ? "" : "disabled"}>Send</button></div>
@@ -651,16 +782,16 @@
   function dagHtml(d, ekstra = "") {
     const K = kortPaa(d), st = stedFor(d), ps = personer();
     return `<div class="dagtopp"><h2>${esc(etikett(d))}</h2>${st ? `<span class="sted">${esc(st.navn)}</span>` : ""}${ekstra}</div>
-      ${ps.length > 1 ? `<div class="velg" role="tablist">${ps.map((p) => { const k = K.find((x) => x.hvem === p.id); return `<button data-hopp="${esc(p.id)}" ${k ? "" : "disabled"} aria-label="${esc(p.navn)}${k ? "" : " – ikke valgt ennå"}">${esc(p.navn.charAt(0))}${k && erNy(k) ? '<span class="prikk"></span>' : ""}</button>`; }).join("")}</div>` : ""}
+      ${ps.length > 1 ? `<div class="velg" role="tablist">${ps.map((p) => { const k = K.find((x) => x.hvem === p.id); return `<button data-hopp="${esc(p.id)}" ${k ? "" : "disabled"} aria-label="${esc(p.navn)}${k ? "" : " – ikke valgt ennå"}">${esc(p.navn.charAt(0))}${k && ulesteSvar(k.id).length ? '<span class="prikk svar"></span>' : k && erNy(k) ? '<span class="prikk"></span>' : ""}</button>`; }).join("")}</div>` : ""}
       <div class="karusell">${K.map((k, i) => kortHtml(k, i)).join("")}</div>`;
   }
   function tidligereHtml(utenom) {
     const L = dager().filter((d) => d !== utenom);
     if (!L.length) return "";
     return `<section class="tidl"><h3>Tidligere dager</h3><div class="liste">${L.map((d) => {
-      const K = kortPaa(d), st = stedFor(d), ny = K.some(erNy);
-      return `<a class="dagrad" href="#/dag/${d}"><div class="mini-rad">${K.slice(0, 4).map((k, i) => `<div class="mini" style="--r:${[-3, 2, -1.5, 3][i]}deg"><div data-fb="${esc(k.b)}"></div></div>`).join("")}</div>
-        <div class="dt"><b>${esc(stor(pen(d)))}</b><span>${st ? esc(st.navn) + " · " : ""}${K.length} ${K.length === 1 ? "kort" : "kort"}</span></div>${ny ? '<span class="ny-merke">Ny</span>' : ""}<span class="pil">›</span></a>`;
+      const K = kortPaa(d), st = stedFor(d), ny = K.some(erNy), sv = K.find((k) => ulesteSvar(k.id).length);
+      return `<a class="dagrad" href="${sv ? kortLenke(sv, true) : `#/dag/${d}`}"><div class="mini-rad">${K.slice(0, 4).map((k, i) => `<div class="mini" style="--r:${[-3, 2, -1.5, 3][i]}deg"><div data-fb="${esc(k.b)}"></div></div>`).join("")}</div>
+        <div class="dt"><b>${esc(stor(pen(d)))}</b><span>${st ? esc(st.navn) + " · " : ""}${K.length} ${K.length === 1 ? "kort" : "kort"}</span>${sv ? '<em class="ny-merke svar">Svar til deg</em>' : ""}</div>${ny && !sv ? '<span class="ny-merke">Ny</span>' : ""}<span class="pil">›</span></a>`;
     }).join("")}</div></section>`;
   }
 
@@ -750,7 +881,7 @@
 
   function sideHjem() {
     const L = dager(), d0 = L[0], o = DATA.opp;
-    const topp = `${mast("")}<div class="dato"><b>${esc(stor(pen(idag())))}</b>${dagNr() ? ` · ${esc(dagNr().toLowerCase())}` : ""}</div>${brettHtml()}${rutelinje(idag())}`;
+    const topp = `${mast("")}<div class="dato"><b>${esc(stor(pen(idag())))}</b>${dagNr() ? ` · ${esc(dagNr().toLowerCase())}` : ""}</div>${sidenSistHtml()}${tipsHtml()}${brettHtml()}${rutelinje(idag())}`;
     let midt = "";
     if (!o) midt = `<div class="tomt"><h2>Henter …</h2><p>Et øyeblikk.</p></div>`;
     else if (!d0) midt = `<div class="tomt"><h2>${idag() < o.start ? "Snart kommer det post!" : "Ingen kort ennå"}</h2><p>${idag() < o.start ? `Det første postkortet kommer ${esc(pen(o.start, false))}. Hver kveld velger hver av de reisende sitt beste bilde fra dagen.` : "De reisende har ikke valgt dagens bilder ennå – kom tilbake i kveld."}</p><p class="hand">Hilsen ${esc(personer().map((p) => p.navn).join(", ").replace(/, ([^,]*)$/, " og $1"))}</p></div>`;
@@ -767,12 +898,19 @@
       <div class="rute-flate"><section class="kartkort">${kartHtml(560)}<p class="tegnforklaring"><span><i class="tf-land"></i>Bil og båt</span><span><i class="tf-fly"></i>Fly</span><span><i class="tf-ferdig"></i>Reist</span></p></section>
       <section class="tl-kort">${tidslinjeHtml()}</section></div>${bunntekst()}</main></div>`;
   }
+  // Albumet (v107): filter per person og lysbildevisning. Valget huskes til siden lukkes.
+  let ALBUM_HVEM = "";
+  const albumHvem = () => (personer().some((p) => p.id === ALBUM_HVEM) ? ALBUM_HVEM : "");
+  const albumUtvalg = () => { const F = albumHvem(); return synlig().filter((k) => !F || k.hvem === F).sort(albumRekkef); };
   function sideAlbum(sid) {
-    const grupper = steder().map((s) => ({ s, K: synlig().filter((k) => (stedFor(k.d) || {}).id === s.id).sort((a, b) => (a.d === b.d ? rekkef(a, b) : a.d < b.d ? -1 : 1)) })).filter((g) => g.K.length);
-    const n = synlig().length;
-    return `<div class="ramme">${mast("album")}<div class="flate">${venstreSpalte()}<main class="albumside"><h1>Albumet</h1><p class="sub">${n} ${n === 1 ? "kort" : "kort"} fra reisen</p>
-      ${grupper.length ? grupper.map((g) => `<section class="albumgruppe" id="a-${esc(g.s.id)}"><h2>${esc(g.s.navn)}</h2><p class="d">${esc(periode(g.s))}</p><div class="rutenett">${g.K.map((k) => `<a href="#/dag/${esc(k.d)}/${esc(k.hvem)}"><img data-b="${esc(k.b)}" alt="${esc(k.n)}, ${esc(pen(k.d, false))}"><span>${esc(k.n)}</span></a>`).join("")}</div></section>`).join("")
-        : `<div class="tomt"><h2>Albumet er tomt ennå</h2><p>Bildene samles her etter hvert som postkortene kommer.</p></div>`}
+    const F = albumHvem(), alle = synlig(), utvalg = albumUtvalg(), ps = personer(), n = utvalg.length, fNavn = navnPaa(F);
+    const grupper = steder().map((s) => ({ s, K: utvalg.filter((k) => (stedFor(k.d) || {}).id === s.id) })).filter((g) => g.K.length);
+    const brikke = (id, navn, ant) => `<button class="fbrikke" data-filter="${esc(id)}" aria-pressed="${F === id}" ${ant || !id ? "" : "disabled"}>${id ? `<i aria-hidden="true">${esc(navn.charAt(0))}</i>` : ""}<span>${esc(navn)}</span><small>${ant}</small></button>`;
+    const filter = ps.length > 1 && alle.length ? `<div class="filter" role="group" aria-label="Vis kort fra">${brikke("", "Alle", alle.length)}${ps.map((p) => brikke(p.id, p.navn, alle.filter((k) => k.hvem === p.id).length)).join("")}</div>` : "";
+    return `<div class="ramme">${mast("album")}<div class="flate">${venstreSpalte()}<main class="albumside"><div class="album-topp"><div><h1>Albumet</h1><p class="sub">${F ? `${n} kort fra ${esc(fNavn)}` : `${n} kort fra reisen`}</p></div>
+      ${n ? `<button class="knapp lysknapp" data-lysbilder>${IK.spill}<span>Vis som lysbilder</span></button>` : ""}</div>${filter}
+      ${grupper.length ? grupper.map((g) => `<section class="albumgruppe" id="a-${esc(g.s.id)}"><h2>${esc(g.s.navn)}</h2><p class="d">${esc(periode(g.s))}${F ? ` · ${g.K.length} kort` : ""}</p><div class="rutenett">${g.K.map((k) => `<a href="#/dag/${esc(k.d)}/${esc(k.hvem)}" data-lys="${esc(k.id)}" aria-label="Vis bildet fra ${esc(k.n)} ${esc(pen(k.d, false))} stort"><img data-b="${esc(k.b)}" alt=""><span>${esc(F ? kortDato(k.d) : k.n)}</span></a>`).join("")}</div></section>`).join("")
+        : `<div class="tomt"><h2>${F ? `Ingen kort fra ${esc(fNavn)} ennå` : "Albumet er tomt ennå"}</h2><p>Bildene samles her etter hvert som postkortene kommer.</p></div>`}
       ${bunntekst()}</main></div></div>`;
   }
   // ---------- reiserute og kontakt (v103): bare for gjester med «Utvidet info» – reglene stopper alle andre ----------
@@ -892,7 +1030,9 @@
   function tegn() {
     if (!OPP || !INN || !INN.g) { visInngang(FEIL_INN); FEIL_INN = ""; return; }
     document.title = tittel();
-    const r = rute(), y = window.scrollY, kar = $(".karusell"), kx = kar ? kar.scrollLeft : 0, sammeSide = tegn.sist === location.hash;
+    const r = rute(), y = window.scrollY, kar = $(".karusell"), kx = kar ? kar.scrollLeft : 0, sammeSide = tegn.sist === renHash();
+    let bak = null; // #/dag/<dato>/<hvem>/bak: vis baksiden (hilsenene) med en gang
+    if (!sammeSide && r.side === "dag" && r.b && r.c === "bak") { bak = synlig().find((k) => k.d === r.a && k.hvem === r.b) || null; if (bak) SNUDD.add(bak.id); }
     app.innerHTML = r.side === "rute" ? sideRute() : r.side === "album" ? sideAlbum(r.a) : r.side === "dag" && r.a ? sideDag(r.a) : r.side === "kontakt" ? sideKontakt() : sideHjem();
     fyllAlle();
     brettEtterTegn();
@@ -901,10 +1041,12 @@
     if (sammeSide) { window.scrollTo(0, y); const k2 = $(".karusell"); if (k2) k2.scrollLeft = kx; }
     else {
       window.scrollTo(0, 0);
-      if (r.side === "dag" && r.b) hoppTil(r.b);
+      if (r.side === "dag" && r.b) hoppTil(r.b, bak ? "auto" : "smooth");
       if (r.side === "album" && r.a) { const el = document.getElementById("a-" + r.a); if (el) el.scrollIntoView({ block: "start" }); }
+      if (bak) { rullHilsener(bak.id); lesSvar(bak.id); }
     }
-    tegn.sist = location.hash;
+    merkUrl();
+    tegn.sist = renHash();
   }
   function tegnTrygt() {
     const a = document.activeElement;
@@ -912,11 +1054,35 @@
     if ($(".lys")) { ventTegn = true; return; }
     tegn();
   }
-  function hoppTil(hvem) {
+  function hoppTil(hvem, behavior = "smooth") {
     const el = $(`.kortplass[data-hvem="${CSS.escape(hvem)}"]`); if (!el) return;
     const kar = el.parentElement;
-    if (getComputedStyle(kar).display === "flex") kar.scrollTo({ left: el.offsetLeft - kar.offsetLeft - (kar.clientWidth - el.clientWidth) / 2, behavior: "smooth" });
-    else el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (getComputedStyle(kar).display === "flex") kar.scrollTo({ left: el.offsetLeft - kar.offsetLeft - (kar.clientWidth - el.clientWidth) / 2, behavior });
+    else el.scrollIntoView({ block: "center", behavior });
+  }
+  const rullHilsener = (id) => setTimeout(() => { const h = $(`#k-${CSS.escape(id)} .hilsener`); if (h) h.scrollTop = h.scrollHeight; }, 50);
+  // Baksiden er vist: svarene der er lest. Forsiden og «Siden sist» friskes opp når kortet har snudd seg.
+  function lesSvar(id) {
+    if (!ulesteSvar(id).length) return;
+    svarLest(id);
+    setTimeout(() => {
+      const a = document.activeElement; if (a && a.matches && a.matches("textarea, input")) return;
+      if ($(".lys")) return;
+      tegnKort(id); rullHilsener(id); friskSist();
+      $$(".velg .prikk.svar").forEach((el) => { const k = kortPaa(rute().a || dager()[0] || "").find((x) => x.hvem === el.parentElement.dataset.hopp); if (!k || !ulesteSvar(k.id).length) el.remove(); });
+    }, 700);
+  }
+  function friskSist() {
+    const el = $(".ss"); if (!el) return;
+    const t = document.createElement("div"); t.innerHTML = sidenSistHtml();
+    if (t.firstElementChild) el.replaceWith(t.firstElementChild); else el.remove();
+  }
+  function tipsKlikk(h) {
+    const el = $(".tips");
+    if (h === "skjul") { TIPS = false; lagre.set(LS.tips, JSON.stringify({ x: 1 })); if (el) el.remove(); return; }
+    if (h === "installer" && INSTALLER) { const p = INSTALLER; INSTALLER = null; try { p.prompt(); } catch {} return; }
+    TIPS_AAPEN = !TIPS_AAPEN;
+    if (el) { const t = document.createElement("div"); t.innerHTML = tipsHtml(); if (t.firstElementChild) el.replaceWith(t.firstElementChild); }
   }
 
   // ---------- handlinger ----------
@@ -954,18 +1120,119 @@
     const nr = Array.from(gml.parentElement.children).indexOf(gml), tmp = document.createElement("div");
     tmp.innerHTML = kortHtml(k, nr); gml.replaceWith(tmp.firstElementChild); fyllAlle();
   }
-  function lysboks(id) {
-    const k = synlig().find((x) => x.id === id); if (!k) return;
-    const d = document.createElement("div"); d.className = "lys"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Bildet i stort format");
-    d.innerHTML = `<button class="lukk" aria-label="Lukk">×</button><img data-b="${esc(k.b)}" alt="Bildet fra ${esc(k.n)}"><p class="cap"><b>${esc(k.n)}:</b> ${esc(k.tekst || "")}</p>`;
-    document.body.appendChild(d); fyll($("img", d)); $(".lukk", d).focus();
-    const lukk = () => { d.remove(); document.removeEventListener("keydown", tast); if (ventTegn) { ventTegn = false; tegn(); } };
-    const tast = (e) => { if (e.key === "Escape") lukk(); };
-    d.addEventListener("click", (e) => { if (e.target === d || e.target.closest(".lukk") || e.target.tagName === "IMG") lukk(); });
+  // Stor visning (v107): bla gjennom bildene med sveip, piler eller piltaster – i samme rekkefølge som albumet. ▶ spiller av som lysbilder.
+  // Tre flater ligger på rekke (forrige · dette · neste); etter hvert bytte flyttes den ytterste flata over på motsatt side og fylles på nytt.
+  function lysboks(id, K, spillAv) {
+    K = K && K.length ? K : synlig().sort(albumRekkef);
+    let i = K.findIndex((x) => x.id === id); if (i < 0) return;
+    const VARIG = 4500, apner = document.activeElement;
+    let spiller = null, laas = null, dra = null, opptatt = false, dratt = false;
+    const d = document.createElement("div"); d.className = "lys"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-label", "Bildene i stort format");
+    d.innerHTML = `<div class="lys-topp"><span class="lys-nr" aria-live="polite"></span><button class="lys-spill" data-l="spill"></button><button class="lukk" data-l="lukk" aria-label="Lukk">×</button></div>
+      <div class="lys-bane"><div class="lys-spor"><div class="lys-b"></div><div class="lys-b"></div><div class="lys-b"></div></div></div>
+      <button class="lys-pil forrige" data-l="forrige" aria-label="Forrige bilde">${IK.venstre}</button><button class="lys-pil neste" data-l="neste" aria-label="Neste bilde">${IK.hoyre}</button>
+      <div class="lys-fot"><p class="cap"></p><p class="lys-meta"></p><div class="lys-fram" aria-hidden="true"><i></i></div></div>`;
+    const spor = $(".lys-spor", d), bane = $(".lys-bane", d), B = $$(".lys-b", d);
+    const sett = (el, k) => {
+      el.innerHTML = k ? `<img data-b="${esc(k.b)}" alt="Bildet fra ${esc(k.n || navnPaa(k.hvem))}, ${esc(pen(k.d, false))}" draggable="false"><span class="laster">Henter bildet …</span>` : "";
+      const im = $("img", el); if (im) fyll(im);
+    };
+    const flytt = (x, anim) => { spor.style.transition = anim && !rolig() ? "transform .28s cubic-bezier(.2, .7, .2, 1)" : "none"; spor.style.transform = `translate3d(calc(-33.3333% + ${Math.round(x)}px), 0, 0)`; };
+    function tekst() {
+      const k = K[i], sted = k.sted || (stedFor(k.d) || {}).navn || "", navn = k.n || navnPaa(k.hvem);
+      $(".lys-nr", d).textContent = `${i + 1} av ${K.length}`;
+      $(".cap", d).innerHTML = `<b>${esc(navn)}:</b> ${esc(k.tekst || "")}`;
+      $(".lys-meta", d).innerHTML = `<span>${esc([sted, stor(pen(k.d))].filter(Boolean).join(" · "))}</span><a href="${kortLenke(k)}" data-l="kort">Se kortet ›</a>`;
+      $(".forrige", d).disabled = i === 0; $(".neste", d).disabled = i === K.length - 1;
+    }
+    function til(n) { i = n; B.forEach((el, x) => sett(el, K[i - 1 + x])); flytt(0, false); tekst(); }
+    function gaa(r, fraSpill) {
+      if (opptatt) return;
+      if (!fraSpill) stopp();
+      const m = i + r;
+      if (m < 0 || m >= K.length) { flytt(0, true); return; }
+      opptatt = true; flytt(-r * bane.clientWidth, true);
+      let gjort = false;
+      const ferdig = (e) => {
+        if (gjort || (e && e.target !== spor)) return;
+        gjort = true; spor.removeEventListener("transitionend", ferdig); clearTimeout(t);
+        i = m;
+        if (r > 0) { const el = B.shift(); spor.appendChild(el); B.push(el); sett(el, K[i + 1]); }
+        else { const el = B.pop(); spor.insertBefore(el, spor.firstChild); B.unshift(el); sett(el, K[i - 1]); }
+        flytt(0, false); tekst(); opptatt = false;
+      };
+      const t = setTimeout(ferdig, rolig() ? 0 : 360);
+      spor.addEventListener("transitionend", ferdig);
+    }
+    const spillKnapp = () => { const b = $(".lys-spill", d); b.innerHTML = spiller ? `${IK.pause}<span>Pause</span>` : `${IK.spill}<span>Spill av</span>`; b.setAttribute("aria-pressed", String(!!spiller)); };
+    function start() {
+      if (spiller || K.length < 2) return;
+      if (i >= K.length - 1) til(0);
+      spiller = setInterval(() => { if (i >= K.length - 1) stopp(); else gaa(1, true); }, VARIG);
+      d.classList.add("spiller"); spillKnapp();
+      try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((l) => { if (spiller) laas = l; else l.release(); }).catch(() => {}); } catch {}
+    }
+    function stopp() {
+      if (!spiller) return;
+      clearInterval(spiller); spiller = null; d.classList.remove("spiller"); spillKnapp();
+      try { if (laas) laas.release(); } catch {} laas = null;
+    }
+    function lukk() {
+      stopp(); d.remove(); document.removeEventListener("keydown", tast); document.documentElement.classList.remove("lys-aapen");
+      try { if (apner && document.contains(apner)) apner.focus({ preventScroll: true }); } catch {}
+      if (ventTegn) { ventTegn = false; tegn(); }
+    }
+    // Bildet fyller hele flata (object-fit: contain) – regn ut om trykket traff selve bildet eller det svarte rundt
+    const paaBildet = (e) => {
+      const im = e.target; if (im.tagName !== "IMG" || !im.naturalWidth) return im.tagName === "IMG";
+      const r = im.getBoundingClientRect(), k = Math.min(r.width / im.naturalWidth, r.height / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+      return Math.abs(e.clientX - (r.left + r.width / 2)) <= w / 2 && Math.abs(e.clientY - (r.top + r.height / 2)) <= h / 2;
+    };
+    const tast = (e) => {
+      if (e.key === "Escape") lukk(); else if (e.key === "ArrowRight") gaa(1); else if (e.key === "ArrowLeft") gaa(-1);
+      else if (e.key === " " && !(e.target.closest && e.target.closest("button, a"))) { e.preventDefault(); if (spiller) stopp(); else start(); }
+    };
+    d.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-l]");
+      if (!t) { if (!dratt && !paaBildet(e) && !e.target.closest(".lys-fot, .lys-topp")) lukk(); return; }
+      const h = t.dataset.l;
+      if (h === "lukk" || h === "kort") lukk(); else if (h === "forrige") gaa(-1); else if (h === "neste") gaa(1); else if (h === "spill") { if (spiller) stopp(); else start(); }
+    });
+    // Sveip: til siden = forrige/neste, nedover = lukk. Ikke mens bildet er zoomet inn med to fingre.
+    const zoomet = () => !!(window.visualViewport && window.visualViewport.scale > 1.05);
+    const nullstill = () => { d.style.removeProperty("--lys-a"); setTimeout(() => { dratt = false; }, 0); };
+    bane.addEventListener("pointerdown", (e) => {
+      if (opptatt || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (dra) { dra = null; flytt(0, true); nullstill(); return; } // en finger til: avbryt (to fingre zoomer)
+      dra = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), akse: "" };
+    });
+    bane.addEventListener("pointermove", (e) => {
+      if (!dra || e.pointerId !== dra.id || zoomet()) return;
+      const dx = e.clientX - dra.x, dy = e.clientY - dra.y;
+      if (!dra.akse) {
+        if (Math.hypot(dx, dy) < 8) return;
+        dra.akse = Math.abs(dx) >= Math.abs(dy) ? "x" : "y"; dratt = true; stopp();
+        try { bane.setPointerCapture(e.pointerId); } catch {}
+      }
+      if (dra.akse === "x") flytt((dx > 0 && i === 0) || (dx < 0 && i === K.length - 1) ? dx / 3 : dx, false);
+      else if (dy > 0) { spor.style.transition = "none"; spor.style.transform = `translate3d(-33.3333%, ${Math.round(dy)}px, 0)`; d.style.setProperty("--lys-a", String(Math.max(0.3, 1 - dy / 420))); }
+    });
+    const slipp = (e) => {
+      if (!dra || e.pointerId !== dra.id) return;
+      const dx = e.clientX - dra.x, dy = e.clientY - dra.y, fart = Math.abs(dx) / Math.max(1, performance.now() - dra.t), a = dra.akse;
+      dra = null; nullstill();
+      if (!a || zoomet() || e.type === "pointercancel") { flytt(0, true); return; }
+      if (a === "y") { if (dy > 90) lukk(); else flytt(0, true); return; }
+      if (Math.abs(dx) > Math.min(90, bane.clientWidth * 0.18) || (fart > 0.45 && Math.abs(dx) > 24)) gaa(dx < 0 ? 1 : -1); else flytt(0, true);
+    };
+    bane.addEventListener("pointerup", slipp); bane.addEventListener("pointercancel", slipp);
+    document.body.appendChild(d); document.documentElement.classList.add("lys-aapen");
+    til(i); spillKnapp(); $(".lukk", d).focus();
     document.addEventListener("keydown", tast);
+    if (spillAv) start();
   }
   document.addEventListener("click", (e) => {
-    const t = e.target.closest && e.target.closest("[data-lik],[data-snu],[data-send],[data-slett],[data-stor],[data-hopp],[data-loggut],[data-meg],[data-skrivut]");
+    const t = e.target.closest && e.target.closest("[data-lik],[data-snu],[data-send],[data-slett],[data-stor],[data-hopp],[data-loggut],[data-meg],[data-skrivut],[data-lys],[data-lysbilder],[data-filter],[data-tips]");
     if (!t) return;
     if (t.hasAttribute("data-skrivut")) { window.print(); return; }
     if (t.dataset.lik) likToggle(t.dataset.lik, t);
@@ -975,12 +1242,20 @@
       el.classList.toggle("snudd", på);
       $(".forside", el).setAttribute("aria-hidden", på); $(".bakside", el).setAttribute("aria-hidden", !på);
       if (på && !UTKAST.get(id)) setTimeout(() => { const h = $(".hilsener", el); if (h) h.scrollTop = h.scrollHeight; }, 50);
-      if (på) { hent(); brTell("sn"); } // nye hilsener med en gang kortet snus
+      if (på) { hent(); brTell("sn"); lesSvar(id); } // nye hilsener med en gang kortet snus
     }
     else if (t.dataset.send) send(t.dataset.send);
     else if (t.dataset.slett) slett(t.dataset.slett);
     else if (t.dataset.stor) { lysboks(t.dataset.stor); brTell("st"); }
-    else if (t.dataset.hopp) hoppTil(t.dataset.hopp);
+    else if (t.dataset.lys) { e.preventDefault(); lysboks(t.dataset.lys, albumUtvalg()); brTell("st"); }
+    else if (t.hasAttribute("data-lysbilder")) { const K = albumUtvalg(); if (K.length) { lysboks(K[0].id, K, true); brTell("st"); } }
+    else if (t.hasAttribute("data-filter")) { ALBUM_HVEM = t.dataset.filter; tegn(); }
+    else if (t.dataset.tips) tipsKlikk(t.dataset.tips);
+    else if (t.dataset.hopp) {
+      const topp = t.classList.contains("ss-bit") && $(".dagtopp"); // fra «Siden sist»: rull først ned til kortene
+      if (topp) { topp.scrollIntoView({ behavior: rolig() ? "auto" : "smooth", block: "start" }); setTimeout(() => hoppTil(t.dataset.hopp), 450); }
+      else hoppTil(t.dataset.hopp);
+    }
     else if (t.hasAttribute("data-loggut")) loggUt();
     else if (t.hasAttribute("data-meg")) toast(`Logget inn som ${INN.n || ""} (${INN.e})`);
   });
@@ -998,7 +1273,11 @@
   window.addEventListener("hashchange", () => { if (/[#&]i=/.test(location.hash)) { lesInvitasjon(); OPP = lesJson(LS.opp, null); } tegn(); });
   // Merk som sett etter en stund på siden (da forsvinner «Ny» neste gang)
   setTimeout(() => { if (INN && INN.g) lagre.set(LS.sett, String(Date.now())); }, 8000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") hent(); else if (INN && INN.g) lagre.set(LS.sett, String(Date.now())); });
+  let SKJULT = 0; // siden kan ligge åpen i dagevis (hjemskjermen): borte i over en halvtime regnes som et nytt besøk
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { if (SKJULT && Date.now() - SKJULT > 30 * 60e3 && INN && INN.g) { FORRIGE = SKJULT; tegnTrygt(); } SKJULT = 0; hent(); }
+    else if (INN && INN.g) { SKJULT = Date.now(); lagre.set(LS.sett, String(SKJULT)); }
+  });
   window.addEventListener("online", () => hent());
   setInterval(() => { if (document.visibilityState === "visible") hent(); }, 30e3);
 
