@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 108, tid: "2026-12-12 kl. 11:45" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 109, tid: "2026-12-12 kl. 15:40" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -1353,8 +1353,14 @@
     if (arkAapent()) ARK.push({ html: $("#overlay").innerHTML, y: arkFlate().scrollTop }); else ARK = [];
     arkApne(`<div class="ark-etikett">Bekreftelse</div><h2>${esc(b.t)}</h2>${b.note ? `<p class="krolle">${md(b.note)}</p>` : ""}
       ${b.wa ? `<div class="knapper">${knapp("wa", b.wa, "Åpne WhatsApp-samtalen")}</div>` : ""}
+      ${b.pdf && b.pdf.f ? `<div class="knapper"><button class="kb" data-bpdf="${esc(id)}" disabled>Henter PDF …</button></div><p class="krolle" data-bpdfhjelp>«Del som PDF» sender fila på e-post, WhatsApp eller AirDrop – eller lagrer den i Filer.</p>` : ""}
       <div class="bekrsider">${b.sider.map((s, i) => `<figure class="bekrside" data-bside="${esc(s)}"><div class="bekrvent">Henter ${b.sider.length > 1 ? "side " + (i + 1) : "bildet"} …</div></figure>`).join("")}</div>
       <p class="krolle bekrhjelp">Trykk på bildet for å forstørre – trykk igjen for å gå tilbake.</p>`);
+    if (b.pdf && b.pdf.f) { // v109: PDF-utgaven hentes først, så «Del som PDF» kan dele den med én gang (delingsarket krever at trykket deler direkte)
+      const pk = $("#overlay [data-bpdf]"), ph = $("#overlay [data-bpdfhjelp]");
+      bpdfHent(b.pdf).then(() => { if (pk && pk.isConnected) { pk.disabled = false; pk.textContent = "Del som PDF"; } })
+        .catch(() => { if (pk && pk.isConnected) pk.textContent = "PDF ikke lastet ned ennå"; if (ph && ph.isConnected) ph.textContent = "Åpne appen én gang med nett, så hentes fila. Prøv deretter igjen."; });
+    }
     for (const fig of $$("#overlay [data-bside]")) {
       let src = null;
       try { src = await bekrFil(fig.dataset.bside); } catch {}
@@ -1369,6 +1375,7 @@
     try {
       const c = await caches.open(BK_LAGER), onsket = new Set(Object.values(D.bekr).flatMap((b) => b.sider.map(bekrUrl)));
       if (D.rf && D.rf.f) onsket.add(bekrUrl(D.rf.f));
+      for (const b of Object.values(D.bekr)) if (b.pdf && b.pdf.f) onsket.add(bekrUrl(b.pdf.f)); // v109
       for (const r of await c.keys()) if (!onsket.has(r.url)) await c.delete(r);
       for (const url of onsket) {
         if (await c.match(url)) continue;
@@ -1410,6 +1417,28 @@
     e.preventDefault(); e.stopPropagation();
     if (t.hasAttribute("data-rf")) { visRf(); return; }
     const fil = RF && RF.fil; if (!fil) return;
+    let delt = false;
+    try { if (navigator.canShare && navigator.canShare({ files: [fil] })) { delt = true; navigator.share({ files: [fil] }).catch(() => {}); } } catch { delt = false; }
+    if (!delt) { const a = document.createElement("a"); a.href = URL.createObjectURL(fil); a.download = fil.name; document.body.appendChild(a); a.click(); a.remove(); }
+  }, true);
+  // ---------- v109: PDF-utgave av en bekreftelse (D.bekr[id].pdf = { f: hash, kb, navn }) – deles/lagres som fil ----------
+  const BPDF = {};
+  async function bpdfHent(p) {
+    if (BPDF[p.f]) return BPDF[p.f];
+    const url = bekrUrl(p.f); let s = null;
+    try {
+      const c = await caches.open(BK_LAGER); s = await c.match(url);
+      if (!s) { const n = await fetch(url, { cache: "no-cache" }); if (n.ok) { await c.put(url, n.clone()); s = n; } }
+    } catch { s = await fetch(url).catch(() => null); }
+    if (!s || !s.ok) throw new Error("ikke lastet");
+    const u = new Uint8Array(await s.arrayBuffer());
+    const klar = await crypto.subtle.decrypt({ name: "AES-GCM", iv: u.slice(0, 12) }, K, u.slice(12));
+    return (BPDF[p.f] = new File([klar], p.navn || "Dokument.pdf", { type: "application/pdf" }));
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest && e.target.closest("[data-bpdf]"); if (!t || !D) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = D.bekr && D.bekr[t.dataset.bpdf], fil = b && b.pdf && BPDF[b.pdf.f]; if (!fil) return;
     let delt = false;
     try { if (navigator.canShare && navigator.canShare({ files: [fil] })) { delt = true; navigator.share({ files: [fil] }).catch(() => {}); } } catch { delt = false; }
     if (!delt) { const a = document.createElement("a"); a.href = URL.createObjectURL(fil); a.download = fil.name; document.body.appendChild(a); a.click(); a.remove(); }
@@ -5103,6 +5132,7 @@
   // ---------- varsel: kort som glir ned fra toppen (oppdateringer) ----------
   // Nytt i hver appversjon – vises i varselet etter oppdatering (maks tre siste). Legg til én kort linje per ny versjon.
   const NYTT = {
+    109: "Bekreftelser kan ha en PDF-utgave: «Del som PDF» sender fila på e-post, WhatsApp eller AirDrop",
     108: "Bagasje: ny side med kilo og kolli på hvert fly, sekken og hva det koster å ta med mer – under Fly og Mer",
     106: "Pakkelista: nye linjer legges inn først når telefonen har hentet familiens siste endringer – så kommer ikke gamle linjer tilbake",
     105: "Gjestesiden: alle gjester ser nå en enkel Kontakt-side – at vi bruker WhatsApp på turen, og mobilnumrene til de voksne",
