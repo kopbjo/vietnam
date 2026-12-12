@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 106, tid: "2026-12-11 kl. 14:30" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 108, tid: "2026-12-12 kl. 11:45" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -244,6 +244,7 @@
     kamera: '<path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.6"/>',
     oversett: '<path d="M3.5 5.5h9M8 3.5v2M5.5 5.5c.6 3 2.6 5.6 5.5 7.2M10.5 5.5c-.8 3.6-3.1 6.6-6.5 8.5"/><path d="M12.5 20.5l4-9 4 9M13.9 17.5h5.2"/>',
     vask: '<rect x="4.5" y="3" width="15" height="18" rx="2.5"/><circle cx="12" cy="13" r="4.5"/><path d="M7.5 6.2h.01M10.5 6.2h.01"/>',
+    koffert: '<rect x="4" y="7" width="16" height="13" rx="2.5"/><path d="M9 7V5.2A1.2 1.2 0 0 1 10.2 4h3.6A1.2 1.2 0 0 1 15 5.2V7M9 11v5M15 11v5"/>',
     venstre: '<path d="M15 5l-7 7 7 7"/>', hoyre: '<path d="M9 5l7 7-7 7"/>', chev: '<path d="M9 6l6 6-6 6"/>',
   };
   const ikon = (t, cls = "ikon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[t] || P.info}</svg>`;
@@ -2016,6 +2017,7 @@
   // ---------- SIDE: Fly ----------
   function sideFly() {
     let h = tittel("Fly", esc(D.meta.bagasje));
+    if (D.bagasje) h += `<a class="kort kp-lenke" href="#/bagasje"><span class="kp-lenke-ikon">${ikon("koffert", "")}</span><span class="kp-lenke-t"><b>Bagasje</b><span>Kilo og kolli på hvert fly – og hva mer koster</span></span><span class="fv-pil">${ikon("chev", "")}</span></a>`; // v108
     const idag = idagISO(), fløyet = (f) => f.d < idag, kommende = D.fly.filter((f) => !fløyet(f)), nesteF = kommende[0];
     const nesteTekst = (f) => { const n = mellom(idag, f.d); return n === 0 ? "i dag" : n === 1 ? "i morgen" : `om ${n} dager`; };
     // v70: når reisen har begynt, er bare neste fly åpent – de andre er én linje hver som kan åpnes
@@ -2028,6 +2030,28 @@
     if (bak.length) h += `<details class="fold"><summary>${ikon("bestilt")}Fløyet <span class="antall">(${bak.length})</span></summary><div class="innhold"><div class="flyliste">${bak.map(flyKort).join("")}</div></div></details>`;
     h += `<section class="kort"><h2>${ikon("info")}Bonusprogram</h2><dl class="rader">${D.meta.bonus.map(([k, v]) => `<dt>${esc(k)}</dt><dd><button class="ref" data-kopier="${esc(v)}">${esc(v)}</button></dd>`).join("")}</dl></section>`;
     h += `<div class="seksjonstittel">Flyselskapene</div><section class="kort">${kontakterHtml(D.kontakter.filter((k) => k.gruppe === "Fly").map((k) => k.id))}</section>`;
+    return h + bunn();
+  }
+
+  // ---------- SIDE: Bagasje (v108) ----------
+  // Én tabell fly for fly (koffert og sekk), hva det koster å ta med mer, gode råd og kilder. Alt innhold ligger i D.bagasje.
+  function sideBagasje() {
+    const B = D.bagasje;
+    if (!B) return tittel("Bagasje") + `<p class="tom">Ingen bagasjeinfo ennå.</p>` + bunn();
+    const idag = idagISO();
+    const celle = (c) => `<b class="bg-tall">${md(c[0])}</b>${c.slice(1).map((x) => `<span class="bg-d">${md(x)}</span>`).join("")}`;
+    let h = tittel("Bagasje", "", B.ingress || "");
+    h += `<section class="kort bg-kort"><h2>${ikon("koffert")}Kort fortalt</h2><ul class="bg-punkt">${(B.kort || []).map((x) => `<li>${md(x)}</li>`).join("")}</ul></section>`;
+    h += `<section class="kort bg-tabkort"><h2>${ikon("reise")}Fly for fly</h2><div class="bg-skroll"><table class="bg-tab">
+      <thead><tr><th>Fly</th><th>Koffert<small>innsjekket</small></th><th>Sekk<small>håndbagasje</small></th></tr></thead>
+      <tbody>${(B.fly || []).map((f) => `<tr class="${f.strammest ? "bg-stram" : ""}${(f.til || f.fra) < idag ? " bg-ferdig" : ""}"><td><b>${esc(f.naar)}</b><span class="bg-d bg-rute">${esc(f.rute)}</span><span class="bg-d bg-sel">${esc(f.sel)}</span>${f.strammest ? `<span class="bg-merke">Strammest</span>` : ""}</td><td>${celle(f.koffert)}</td><td>${celle(f.sekk)}</td></tr>`).join("")}</tbody></table></div>
+      ${B.tabMerk ? `<p class="krolle bg-merk">${md(B.tabMerk)}</p>` : ""}</section>`;
+    if ((B.kjop || []).length) h += `<section class="kort"><h2>${ikon("penger")}Trenger vi mer?</h2><div class="bg-skroll"><table class="bg-tab bg-kjop">
+      <thead><tr><th>Fly</th><th>Kjøpe på forhånd</th><th>På flyplassen</th></tr></thead>
+      <tbody>${B.kjop.map((k) => `<tr><td><b>${esc(k.sel)}</b><span class="bg-d">${esc(k.naar)}</span></td><td>${md(k.forhand)}</td><td>${md(k.flyplass)}</td></tr>`).join("")}</tbody></table></div>
+      ${B.kjopMerk ? `<p class="krolle bg-merk">${md(B.kjopMerk)}</p>` : ""}</section>`;
+    if ((B.rad || []).length) h += `<section class="kort"><h2>${ikon("info")}Gode råd</h2><dl class="rader">${B.rad.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${md(v)}</dd>`).join("")}</dl></section>`;
+    if ((B.kilder || []).length) h += `<details class="fold"><summary>${ikon("dok")}Kilder <span class="antall">(sjekket ${esc(B.sjekket || "")})</span></summary><div class="innhold">${B.kilderMerk ? `<p>${md(B.kilderMerk)}</p>` : ""}<ul class="bg-kilder">${B.kilder.map(([t, u]) => `<li>${u ? md(`[${t} ↗](${u})`) : esc(t)}</li>`).join("")}</ul></div></details>`;
     return h + bunn();
   }
 
@@ -4704,6 +4728,7 @@
       ${GJ() && !erBarn() ? `<a href="#/gjester"><span class="lik">${ikon("bilde", "")}</span><span class="ltekst">Gjestesiden<small>Inviter familie og venner til å følge Dagens bilde${gjAntallTekst()}</small></span><span class="pil"></span></a>` : ""}
     </div><div class="seksjonstittel">Hjelp</div><div class="liste">
       <a href="#/kontakter"><span class="lik">${ikon("kontakt", "")}</span><span class="ltekst">Kontakter<small>Alle hoteller, sjåfører og guider – søkbar</small></span><span class="pil"></span></a>
+      ${D.bagasje ? `<a href="#/bagasje"><span class="lik">${ikon("koffert", "")}</span><span class="ltekst">Bagasje<small>Kilo og kolli på hvert fly – og hva mer koster</small></span><span class="pil"></span></a>` : ""}
       <a href="#/mobil"><span class="lik">${ikon("info", "")}</span><span class="ltekst">Mobil i Vietnam<small>Telefonplanen: hva vi gjør med telefonen, og når – til og fra</small></span><span class="pil"></span></a>
       <a href="#/parlor"><span class="lik">${ikon("mat", "")}</span><span class="ltekst">Fraser, tips og priser<small>Si det på vietnamesisk · drikkepenger · vanlige priser</small></span><span class="pil"></span></a>
       <a href="#/nod"><span class="lik rod">${ikon("sykehus", "")}</span><span class="ltekst">Nød og helse<small>Nødnumre, sykehus, forsikring og ⟦k3⟧</small></span><span class="pil"></span></a>
@@ -4721,12 +4746,12 @@
   }
 
   // ---------- ruting ----------
-  const TITLER = { pakk: "Pakkeliste", idag: "I dag", reisen: "Reisen", mat: "Mat", kontakter: "Kontakter", mer: "Mer", fly: "Fly", hotell: "Hotell", penger: "Penger", nod: "Nød og helse", sok: "Søk", tlogg: "Logg", parlor: "Fraser", claude: "Fra Claude", stat: "Statistikk", for: "Før vi drar", dagbok: "Reisedagboka", bingo: "Reisebingo", tema: "Temaer", skatt: "Skattejakt", kontant: "Kontantplan", mobil: "Mobil i Vietnam", gjester: "Gjestesiden" };
+  const TITLER = { pakk: "Pakkeliste", idag: "I dag", reisen: "Reisen", mat: "Mat", kontakter: "Kontakter", mer: "Mer", fly: "Fly", hotell: "Hotell", penger: "Penger", nod: "Nød og helse", sok: "Søk", tlogg: "Logg", parlor: "Fraser", claude: "Fra Claude", stat: "Statistikk", for: "Før vi drar", dagbok: "Reisedagboka", bingo: "Reisebingo", tema: "Temaer", skatt: "Skattejakt", kontant: "Kontantplan", mobil: "Mobil i Vietnam", gjester: "Gjestesiden", bagasje: "Bagasje" };
   const ruteAv = (hash) => { const [, side = "idag", arg, del] = (String(hash || "").startsWith("#/") ? hash : "#/idag").split("/"); return { side: side || "idag", arg, del }; };
   const rute = () => ruteAv(location.hash);
   document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("#sos")) return; const r = rute(); nodSted = r.side === "sted" && D && D.sykehus && D.sykehus[r.arg] ? r.arg : null; }, true);
   // Fanen en side hører til (markeres nederst)
-  const faneAv = (side) => side === "kontant" ? "penger" : side === "skatt" ? (erBarn() ? "idag" : "penger") : ["for", "bingo", "tema"].includes(side) ? "idag" : ["sted", "fly", "hotell", "dagbok"].includes(side) ? "reisen" : ["kontakter", "nod", "pakk", "tlogg", "parlor", "claude", "stat", "gjester"].includes(side) ? "mer" : TITLER[side] ? side : "idag";
+  const faneAv = (side) => side === "kontant" ? "penger" : side === "skatt" ? (erBarn() ? "idag" : "penger") : ["for", "bingo", "tema"].includes(side) ? "idag" : ["sted", "fly", "hotell", "dagbok", "bagasje"].includes(side) ? "reisen" : ["kontakter", "nod", "pakk", "tlogg", "parlor", "claude", "stat", "gjester"].includes(side) ? "mer" : TITLER[side] ? side : "idag";
   // ---------- navigasjon (v57): fanene husker hvor du var, og «‹ <dag>» tar deg tilbake til dagen ----------
   const FANE_MINNE = {}; // fane → {hash, y, dag, dm, ark}: siste side i fanen
   let gjenopprett = null, viaFane = false, fraDag = null;
@@ -4736,7 +4761,7 @@
     if (!D) return;
     const { side, arg, del } = rute();
     const html = side === "reisen" ? sideReisen() : side === "sted" ? sideSted(arg) : side === "mat" ? sideMat(arg) : side === "kontakter" ? sideKontakter()
-      : side === "pakk" ? sidePakk() : side === "fly" ? sideFly() : side === "hotell" ? sideHotell() : side === "penger" ? sidePenger() : side === "kontant" ? sideKontant() : side === "nod" ? sideNod() : side === "mer" ? sideMer() : side === "sok" ? sideSok() : side === "tlogg" ? sideTlogg() : side === "parlor" ? sideParlor() : side === "claude" ? sideClaude() : side === "stat" ? sideStat() : side === "for" ? sideFor() : side === "bingo" ? sideBingo() : side === "tema" ? sideTema() : side === "skatt" ? sideSkatt() : side === "dagbok" ? sideDagbok(arg) : side === "mobil" ? sideMobil(arg) : side === "gjester" ? sideGjester() : sideIdag();
+      : side === "pakk" ? sidePakk() : side === "fly" ? sideFly() : side === "hotell" ? sideHotell() : side === "penger" ? sidePenger() : side === "kontant" ? sideKontant() : side === "nod" ? sideNod() : side === "mer" ? sideMer() : side === "sok" ? sideSok() : side === "tlogg" ? sideTlogg() : side === "parlor" ? sideParlor() : side === "claude" ? sideClaude() : side === "stat" ? sideStat() : side === "for" ? sideFor() : side === "bingo" ? sideBingo() : side === "tema" ? sideTema() : side === "skatt" ? sideSkatt() : side === "dagbok" ? sideDagbok(arg) : side === "mobil" ? sideMobil(arg) : side === "bagasje" ? sideBagasje() : side === "gjester" ? sideGjester() : sideIdag();
     $("#innhold").innerHTML = html;
     sistVistDato = idagISO();
     const fane = faneAv(side);
@@ -4745,6 +4770,7 @@
     const tb = $("#tilbake");
     delete tb.dataset.tilbakedag;
     if (fraDag && side !== "idag" && side !== "sok") { tb.hidden = false; tb.href = "#/idag"; tb.dataset.tilbakedag = "1"; tb.querySelector("span").textContent = dagEtikett(fraDag.dag); }
+    else if (side === "bagasje") { tb.hidden = false; tb.href = "#/fly"; tb.querySelector("span").textContent = "Fly"; }
     else if (["sted", "fly", "hotell", "dagbok"].includes(side)) { tb.hidden = false; tb.href = "#/reisen"; tb.querySelector("span").textContent = "Reisen"; }
     else if (["kontakter", "nod", "pakk", "tlogg", "parlor", "claude", "stat", "mobil", "gjester"].includes(side)) { tb.hidden = false; tb.href = "#/mer"; tb.querySelector("span").textContent = "Mer"; }
     else if (["for", "bingo", "tema"].includes(side) || (side === "skatt" && erBarn())) { tb.hidden = false; tb.href = "#/idag"; tb.querySelector("span").textContent = "I dag"; }
@@ -4884,6 +4910,7 @@
       (s.seksjoner || []).forEach((x) => legg("reise", x.tittel, s.navn, seksjonTekst(x), { hash: "#/sted/" + s.id, sel: "section.kort > h2", tekst: x.tittel }));
     });
     if (D.mobil) legg("reise", "Mobil i Vietnam", "Telefonplanen · eSIM steg for steg", ["telefonplanen", "telefonen", "Telia", "Primær", "Reise", "WhatsApp", "eSIM", "SIM", "Vietnam-SIM", "internett", "mobildata", "dataroaming", "roaming", "QR-kode", "Nomad"], { hash: "#/mobil" });
+    if (D.bagasje) legg("fly", "Bagasje", "Kilo og kolli på hvert fly", ["bagasje", "koffert", "kofferter", "kolli", "håndbagasje", "sekk", "veske", "kilo", "overvekt", "ekstra bagasje", "vekt", ...(D.bagasje.kort || [])], { hash: "#/bagasje" }); // v108
     if (D.mobil && D.mobil.apper) legg("reise", "Apper før vi drar", "Før vi drar · App Store-lenker", ["apper", "App Store", "installere", ...D.mobil.apper.grupper.flatMap((g) => g.apps.map((a) => a.n))], { hash: "#/for/apper" });
     const R = D.restauranter;
     R.liste.forEach((r) => legg("mat", r.navn, `${stedNavn(r.sted)} · ${r.kjokken}`, [r.omrade, r.adresse, r.s2, r.tips, r.apent],
@@ -5076,6 +5103,7 @@
   // ---------- varsel: kort som glir ned fra toppen (oppdateringer) ----------
   // Nytt i hver appversjon – vises i varselet etter oppdatering (maks tre siste). Legg til én kort linje per ny versjon.
   const NYTT = {
+    108: "Bagasje: ny side med kilo og kolli på hvert fly, sekken og hva det koster å ta med mer – under Fly og Mer",
     106: "Pakkelista: nye linjer legges inn først når telefonen har hentet familiens siste endringer – så kommer ikke gamle linjer tilbake",
     105: "Gjestesiden: alle gjester ser nå en enkel Kontakt-side – at vi bruker WhatsApp på turen, og mobilnumrene til de voksne",
     100: "Mer: hele reisen som PDF – last ned til telefonen som reserve uten nett",
