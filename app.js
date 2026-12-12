@@ -5,9 +5,13 @@
   if (window.top !== window.self) { document.documentElement.innerHTML = ""; return; } // skal ikke kunne vises inni en annen side
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  // v110: siden ruller i #rulle (se stil.css), ikke i dokumentet – bruk rY()/rTil(), ikke vinduets rulleposisjon
+  const RULLE = document.getElementById("rulle") || document.scrollingElement || document.documentElement;
+  const rY = () => RULLE.scrollTop;
+  const rTil = (...a) => RULLE.scrollTo(...a);
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 109, tid: "2026-12-12 kl. 15:40" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 110, tid: "2026-12-12 kl. 20:40" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -688,9 +692,9 @@
     o.hidden = false; o.scrollTop = 0;
   }
   function oppgSett(n, v, nt) {
-    const y = window.scrollY, p = { k: "x", r: "husk", l: "felles", n, v: v ? 1 : 0, hvem: meg() || "" };
+    const y = rY(), p = { k: "x", r: "husk", l: "felles", n, v: v ? 1 : 0, hvem: meg() || "" };
     if (v && nt) p.nt = nt;
-    synkSett(p); lukkOverlay(); vis(); window.scrollTo(0, y);
+    synkSett(p); lukkOverlay(); vis(); rTil(0, y);
   }
   document.addEventListener("click", (e) => {
     if (!D || !e.target.closest) return;
@@ -853,7 +857,7 @@
     o.hidden = false; o.scrollTop = 0;
   }
   function avtFelt() { for (const [k, id] of [["d", "avtDag"], ["tid", "avtTid"], ["til", "avtTil"], ["del", "avtDel"], ["tekst", "avtTekst"], ["adr", "avtAdr"], ["tlf", "avtTlf"], ["notat", "avtNotat"]]) { const el = document.getElementById(id); if (el) AV[k] = el.value; } }
-  function avtEtterTegning(fn) { const y = window.scrollY; vis(); window.scrollTo(0, y); if (fn) fn(); }
+  function avtEtterTegning(fn) { const y = rY(); vis(); rTil(0, y); if (fn) fn(); }
   function avtLagre() {
     avtFelt(); const a = AV, rv = a.type === "rest" && !a.fri ? restEtter(a) : null;
     if (a.type === "rest" && !a.fri && !rv) { toast("Velg en restaurant – eller «Annen restaurant»", 2400, "info"); return; }
@@ -2446,7 +2450,7 @@
         gjSynk();
         synkLes().ok = Date.now(); synkLagre(); synkStatus("ok");
         if (endret || flettet) synkOppdaterVisning();
-        if (B.endret) { B.endret = false; brukLagre(true); if (rute().side === "stat" && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); } }
+        if (B.endret) { B.endret = false; brukLagre(true); if (rute().side === "stat" && trygtAaTegne()) { const y = rY(); vis(); rTil(0, y); } }
       } catch (e) { synkStatus(navigator.onLine ? "feil" : "vent"); if (navigator.onLine) synkSnart(8000); } // nytt forsøk om litt
     })();
     try { await S.gaar; } finally { S.gaar = null; if (S.igjen) { S.igjen = false; synkSnart(); } }
@@ -2457,7 +2461,7 @@
     const nyOppd = oppdFornyVedEndring();
     if ((!nyOppd && !["pakk", "idag", "sted", "claude", "for", "bingo", "fly", "skatt", "penger"].includes(rute().side)) || pakkRediger || pakkNy !== null || !$("#overlay").hidden) return;
     const f = document.activeElement; if (f && f.matches && f.matches("input,textarea")) return;
-    const y = window.scrollY; vis(); window.scrollTo(0, y);
+    const y = rY(); vis(); rTil(0, y);
   }
   function synkTekst() {
     if (!D || !D.synk) return { k: "", t: "lagres på denne telefonen" };
@@ -2777,7 +2781,7 @@
       setTimeout(async () => {
         try { await gjHentGjester(); await gjHent(true); await gjHentBruk(); GJS.brukFeil = ""; }
         catch (e) { GJS.brukFeil = / 403$/.test(e.message) ? "regler" : "nett"; }
-        if (rute().side === "stat" && statVis === "gjest" && $("#overlay").hidden && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); }
+        if (rute().side === "stat" && statVis === "gjest" && $("#overlay").hidden && trygtAaTegne()) { const y = rY(); vis(); rTil(0, y); }
       }, 0);
     }
     const { P, per } = statGjData(fra, til), alle = Object.values(P);
@@ -2857,7 +2861,7 @@
     else if (t.dataset.stathvem !== undefined) statHvem = t.dataset.stathvem;
     else if (t.dataset.statdag) statDag = t.dataset.statdag;
     else if (t.hasAttribute("data-statkopier")) { statKopier(); return; }
-    const y = window.scrollY; vis(); window.scrollTo(0, y);
+    const y = rY(); vis(); rTil(0, y);
   });
 
   // ---------- SIDE: Fraser, tips og priser ----------
@@ -3274,7 +3278,7 @@
     const u = oppdUtkast; if (!u || !u.linjer || u.dobbel || u.linjer.some((l) => !l.ok)) return;
     synkSett({ k: "u", id: tilfeldigHex(6), tittel: u.tittel, ops: u.ops, linjer: u.linjer.map((l) => l.t), hash: u.hash, pa: 1, hvem: meg() || "", c: Date.now() });
     D = oppdBruk(D0); oppdUtkast = null;
-    vis(); window.scrollTo(0, 0);
+    vis(); rTil(0, 0);
     toast("Lagt inn – vises på alle telefonene", 3200);
   }
   async function oppdKlikk(t) {
@@ -3293,7 +3297,7 @@
     if (t.dataset.oppdav) {
       const u = oppdLes().find((x) => x.id === t.dataset.oppdav); if (!u) return;
       synkSett({ ...u, pa: u.pa ? 0 : 1 }); D = oppdBruk(D0);
-      const y = window.scrollY; vis(); window.scrollTo(0, y);
+      const y = rY(); vis(); rTil(0, y);
       toast(u.pa ? "Slått av på alle telefonene" : "Slått på igjen", 2600);
     }
   }
@@ -3498,8 +3502,8 @@
       <p class="krolle fv-kilde">Fra «Gjort»-arket i «${esc((D.forReise && D.forReise.kilde) || "huskelista")}»</p></div>`;
     ov.hidden = false; ov.scrollTop = 0;
   }
-  const tilDag1 = () => { dagModus = true; valgtDag = start(); if (rute().side !== "idag") location.hash = "#/idag"; else vis(); window.scrollTo(0, 0); };
-  const tilHjemme = () => { dagModus = false; valgtDag = null; if (rute().side !== "idag") location.hash = "#/idag"; else vis(); window.scrollTo(0, 0); };
+  const tilDag1 = () => { dagModus = true; valgtDag = start(); if (rute().side !== "idag") location.hash = "#/idag"; else vis(); rTil(0, 0); };
+  const tilHjemme = () => { dagModus = false; valgtDag = null; if (rute().side !== "idag") location.hash = "#/idag"; else vis(); rTil(0, 0); };
   document.addEventListener("click", (e) => {
     if (!D || !e.target.closest) return;
     // Fanene (v57): en annen fane åpnes der du sist var i den; fanen du står i går til starten (som i iOS)
@@ -3511,8 +3515,8 @@
       viaFane = true;
       if (f === naa) {
         delete FANE_MINNE[f];
-        if (f === "idag") { dagModus = false; valgtDag = null; if (rute().side === "idag") { e.preventDefault(); viaFane = false; vis(); window.scrollTo(0, 0); } return; }
-        if (location.hash === fane.getAttribute("href")) { e.preventDefault(); viaFane = false; window.scrollTo({ top: 0, behavior: "smooth" }); }
+        if (f === "idag") { dagModus = false; valgtDag = null; if (rute().side === "idag") { e.preventDefault(); viaFane = false; vis(); rTil(0, 0); } return; }
+        if (location.hash === fane.getAttribute("href")) { e.preventDefault(); viaFane = false; rTil({ top: 0, behavior: "smooth" }); }
         return;
       }
       if (m) { e.preventDefault(); gjenopprett = m; location.hash = m.hash; return; }
@@ -3525,14 +3529,14 @@
     if (t) {
       e.preventDefault();
       if (t.dataset.fvvis) { lagre.set(LS.forVis, t.dataset.fvvis); if (rute().arg === "apper" && t.dataset.fvvis !== "apper") location.hash = "#/for"; else vis(); }
-      else if (t.dataset.fvfilter) { fvFilter = t.dataset.fvfilter; const y = window.scrollY; vis(); window.scrollTo(0, y); }
-      else if (t.dataset.fvmnd) { fvApne[t.dataset.fvmnd] = 1; const y = window.scrollY; vis(); window.scrollTo(0, y); }
+      else if (t.dataset.fvfilter) { fvFilter = t.dataset.fvfilter; const y = rY(); vis(); rTil(0, y); }
+      else if (t.dataset.fvmnd) { fvApne[t.dataset.fvmnd] = 1; const y = rY(); vis(); rTil(0, y); }
       else if (t.dataset.fvgjort) {
         const o = FV[Number(t.dataset.fvgjort)]; if (!o) return;
         const v = fvGjort(o) ? 0 : 1;
         synkSett({ k: "x", r: "husk", l: "felles", n: o.key, v, hvem: meg() || "" });
-        lukkOverlay(); const y = window.scrollY; vis(); window.scrollTo(0, y);
-        if (v) toastAngre("Gjort – vises for hele familien", () => { synkSett({ k: "x", r: "husk", l: "felles", n: o.key, v: 0, hvem: meg() || "" }); vis(); window.scrollTo(0, y); });
+        lukkOverlay(); const y = rY(); vis(); rTil(0, y);
+        if (v) toastAngre("Gjort – vises for hele familien", () => { synkSett({ k: "x", r: "husk", l: "felles", n: o.key, v: 0, hvem: meg() || "" }); vis(); rTil(0, y); });
         else toast("Markert som ikke gjort");
       }
       return;
@@ -3620,7 +3624,7 @@
     if (t && t.tagName === "BUTTON" && rute().side === "tema") {
       e.preventDefault();
       const k = t.dataset.tema, v = faktaTema() || [], ny = v.includes(k) ? v.filter((x) => x !== k) : [...v, k];
-      lagre.set(LS.tema + "." + meg(), JSON.stringify(ny)); faktaNyVed = true; const y = window.scrollY; vis(); window.scrollTo(0, y); return;
+      lagre.set(LS.tema + "." + meg(), JSON.stringify(ny)); faktaNyVed = true; const y = rY(); vis(); rTil(0, y); return;
     }
     if (e.target.closest("[data-faktany]")) {
       e.preventDefault(); const el = e.target.closest(".fv-fakta"), komp = el && el.classList.contains("kompakt");
@@ -3713,16 +3717,16 @@
       if (!bgStart || !bgStart.med.length) return;
       const id = "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       synkSett({ k: "b", id, sted: bgStart.sted, brett: bgNyttBrett(bgStart.sted), med: D.personer.map((p) => p.id).filter((x) => bgStart.med.includes(x)), av: m, c: Date.now() });
-      bgStart = null; bgSe = null; lukkOverlay(); vis(); window.scrollTo(0, 0); toast("Ny runde – lykke til!");
-    } else if (t.dataset.bgse) { bgSe = t.dataset.bgse; const y = window.scrollY; vis(); window.scrollTo(0, y); }
+      bgStart = null; bgSe = null; lukkOverlay(); vis(); rTil(0, 0); toast("Ny runde – lykke til!");
+    } else if (t.dataset.bgse) { bgSe = t.dataset.bgse; const y = rY(); vis(); rTil(0, y); }
     else if (t.dataset.bginv && r) {
       const id = t.dataset.bginv; if (r.med.includes(id)) return;
       synkSett({ ...r, med: D.personer.map((p) => p.id).filter((x) => r.med.includes(x) || x === id) });
-      const y = window.scrollY; vis(); window.scrollTo(0, y); toast(id === m ? "Du er med!" : `${personNavn(id)} er med i runden`);
+      const y = rY(); vis(); rTil(0, y); toast(id === m ? "Du er med!" : `${personNavn(id)} er med i runden`);
     } else if (t.dataset.bgrute && r && r.med.includes(m)) {
       const i = t.dataset.bgrute, k = bgKryss(r.id)[m] || {}, v = k[i] ? 0 : 1, for0 = bgBingo(k);
       synkSett({ k: "x", r: "bingo", l: r.id, n: m + "|" + i, v, hvem: m });
-      const y = window.scrollY; vis(); window.scrollTo(0, y);
+      const y = rY(); vis(); rTil(0, y);
       if (v && !for0 && bgBingo(bgKryss(r.id)[m])) toast("BINGO! Fire på rad", 3500);
     }
   });
@@ -3812,7 +3816,7 @@
           const k2 = dbKo(); delete k2[id]; dbKoSett(k2); sendt++;
         } catch { break; } // uten nett eller feil: prøv igjen ved neste synk
       }
-      if (sendt && ["idag", "dagbok"].includes(rute().side) && $("#overlay").hidden) { const y = window.scrollY; vis(); window.scrollTo(0, y); }
+      if (sendt && ["idag", "dagbok"].includes(rute().side) && $("#overlay").hidden) { const y = rY(); vis(); rTil(0, y); }
     })();
     try { await dbSender; } finally { dbSender = null; }
   }
@@ -3876,7 +3880,7 @@
     if (t.dataset.dbvelg) { dbVelg(t.dataset.dbvelg); return; }
     if (t.dataset.dbendre) { const d = t.dataset.dbendre, b = dbBilde(d, meg()); if (!b) return; dbValg = null; let src = ""; try { src = await dbFil(b.b); } catch {} dbArk(d, src, false); return; }
     const m = meg(); if (!m) return;
-    if (t.dataset.dbfjern) { dbFjern(t.dataset.dbfjern); lukkOverlay(); const y = window.scrollY; vis(); window.scrollTo(0, y); toast("Bildet er fjernet"); return; }
+    if (t.dataset.dbfjern) { dbFjern(t.dataset.dbfjern); lukkOverlay(); const y = rY(); vis(); rTil(0, y); toast("Bildet er fjernet"); return; }
     if (t.dataset.dbdel) {
       const d = t.dataset.dbdel, nytt = dbValg && dbValg.d === d ? dbValg : null, inp = $("#dbArkTekst"), tekst = inp ? inp.value.trim() : "";
       t.disabled = true; t.textContent = "Lagrer …";
@@ -3885,7 +3889,7 @@
       if (!nytt && gv && gml && gml.b && (gml.g === 0 ? 0 : 1) !== g) { const { t: _t, ...rest } = gml; synkSett({ ...rest, g }); }
       const min = dbLes(d).find((x) => x.hvem === m);
       if (tekst !== (min ? min.tekst : "")) synkSett({ k: "d", id: d + "|" + m, d, hvem: m, tekst });
-      lukkOverlay(); const y = window.scrollY; vis(); window.scrollTo(0, y);
+      lukkOverlay(); const y = rY(); vis(); rTil(0, y);
       toast(!ok ? "Fikk ikke lagret bildet" : !nytt ? "Lagret" : navigator.onLine ? "Delt med familien" : "Lagret på telefonen – deles når dere har nett", 3200);
     }
   }, true);
@@ -3984,7 +3988,7 @@
       const u = JSON.stringify(U);
       if (sendt._utv !== u) {
         try { await fsKall(":commit", { writes: [gjSkriv(`${gjStier().g}/utvidet/info`, { j: u })] }); sendt._utv = u; lagreSendt(); GJS.utvRegler = false; }
-        catch (e) { if (!/ 403$/.test(e.message)) throw e; if (!GJS.utvRegler) { GJS.utvRegler = true; if (rute().side === "gjester" && $("#overlay").hidden && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); } } }
+        catch (e) { if (!/ 403$/.test(e.message)) throw e; if (!GJS.utvRegler) { GJS.utvRegler = true; if (rute().side === "gjester" && $("#overlay").hidden && trygtAaTegne()) { const y = rY(); vis(); rTil(0, y); } } }
       }
     }
   }
@@ -4029,7 +4033,7 @@
     if (GJS.status === "regler" && Date.now() - (GJS.forsok || 0) < 10 * 60e3) return; // reglene mangler: prøv sjeldnere
     GJS.forsok = Date.now();
     GJS.sendGaar = (async () => {
-      try { await gjSend(); const e = await gjHent(); gjStatus("ok"); if (e && ["idag", "dagbok"].includes(rute().side) && $("#overlay").hidden && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); } }
+      try { await gjSend(); const e = await gjHent(); gjStatus("ok"); if (e && ["idag", "dagbok"].includes(rute().side) && $("#overlay").hidden && trygtAaTegne()) { const y = rY(); vis(); rTil(0, y); } }
       catch (e) { if (/ 403$/.test(e.message)) gjStatus("regler"); }
     })();
     try { await GJS.sendGaar; } finally { GJS.sendGaar = null; }
@@ -4059,7 +4063,7 @@
   function gjArk(d, pid) {
     const id = gjKortId(d, pid), m = meg(), l = gjLik(id), hs = gjHilsener(id), jeg = l.some((x) => x.e === "familie:" + m), voksen = !erBarn();
     const st = gjSett(); st[id] = Date.now(); lagre.set("vn.gjSett", JSON.stringify(st));
-    if (["idag", "dagbok"].includes(rute().side)) { const y = window.scrollY; vis(); window.scrollTo(0, y); } // «nye» forsvinner under arket
+    if (["idag", "dagbok"].includes(rute().side)) { const y = rY(); vis(); rTil(0, y); } // «nye» forsvinner under arket
     arkApne(`<div class="ark-etikett">Gjestesiden · ${esc(pen(d))}</div><h2>Hilsener til ${esc(personNavn(pid))}</h2>
       <div class="gj-likte">${l.length ? `<b>♥ ${l.length}</b> ${esc(l.map((x) => x.n).join(", "))}` : "Ingen hjerter ennå"}</div>
       <div class="gj-hilsener">${hs.length ? hs.map((h) => `<div class="gj-h${/^familie:/.test(h.e) ? " fam" : ""}"><div class="gj-hn"><b>${esc(h.n)}</b><small>${esc(gjSiden(h.s))}</small>${voksen || h.e === "familie:" + m ? `<button class="gj-skjul" data-gjskjul="${esc(h.hid)}" data-gjkort="${esc(d)}|${esc(pid)}">Skjul</button>` : ""}</div><p>${esc(h.t)}</p></div>`).join("") : `<p class="krolle">Ingen hilsener ennå.</p>`}</div>
@@ -4145,7 +4149,7 @@
       <p class="krolle">Gjesten får en konto med et passord som lages her. Du sender lenke, e-post og passord på SMS eller e-post.</p></section>`;
     h += `<p class="pl-lenke">Gjestesiden: ${esc(gjO().lenke || new URL("gjest/", location.href.split("#")[0]).href)}</p>`;
     if (ok) h += `<details class="kort gj-oppsett"><summary>Oppsett i Firebase</summary><p class="krolle">Alt er på plass. Endres reglene i appen senere, kopier dem på nytt:</p><div class="knapper"><button class="kb" data-gjregler>Kopier reglene</button><button class="kb" data-gjtest>Sjekk oppsettet</button></div></details>`;
-    if (!G && navigator.onLine && Date.now() - (GJS.listeForsok || 0) > 30e3 && (GJS.listeForsok = Date.now())) setTimeout(async () => { try { await gjHentGjester(); gjStatus("ok"); } catch (e) { if (/ 403$/.test(e.message)) gjStatus("regler"); GJS.gjester = GJS.gjester || null; } if (rute().side === "gjester" && $("#overlay").hidden) { const y = window.scrollY; vis(); window.scrollTo(0, y); } }, 0);
+    if (!G && navigator.onLine && Date.now() - (GJS.listeForsok || 0) > 30e3 && (GJS.listeForsok = Date.now())) setTimeout(async () => { try { await gjHentGjester(); gjStatus("ok"); } catch (e) { if (/ 403$/.test(e.message)) gjStatus("regler"); GJS.gjester = GJS.gjester || null; } if (rute().side === "gjester" && $("#overlay").hidden) { const y = rY(); vis(); rTil(0, y); } }, 0);
     return h + bunn();
   }
   async function gjInviter(n, e) {
@@ -4165,7 +4169,7 @@
   document.addEventListener("click", async (ev) => {
     const t = D && ev.target.closest && ev.target.closest("[data-gjny],[data-gjinv],[data-gjfjern],[data-gjregler],[data-gjtest],[data-gjdel],[data-gjkopier]"); if (!t) return;
     ev.preventDefault();
-    const tegnPaaNytt = () => { if (rute().side === "gjester") { const y = window.scrollY; vis(); window.scrollTo(0, y); } };
+    const tegnPaaNytt = () => { if (rute().side === "gjester") { const y = rY(); vis(); rTil(0, y); } };
     if (t.hasAttribute("data-gjregler")) { try { await navigator.clipboard.writeText(D.synk.regler || ""); toast("Reglene er kopiert – lim dem inn i Firebase"); } catch { arkApne(`<h2>Reglene</h2><p class="krolle">Merk alt og kopier:</p><pre class="gj-inv">${esc(D.synk.regler || "")}</pre>`); } return; }
     if (t.hasAttribute("data-gjdel")) { const tx = ($("#gjInv") || {}).textContent || ""; try { await navigator.share({ text: tx }); } catch {} return; }
     if (t.hasAttribute("data-gjkopier")) { try { await navigator.clipboard.writeText(($("#gjInv") || {}).textContent || ""); toast("Kopiert"); } catch { toast("Fikk ikke kopiert – merk teksten og kopier", 3000, "feil"); } return; }
@@ -4205,7 +4209,7 @@
       if (paa) gjSynk();
     } catch (er) {
       c.checked = !paa;
-      if (/ 403$/.test(er.message)) { GJS.utvRegler = true; toast("Lim inn de nye reglene i Firebase først", 4000, "feil"); if (rute().side === "gjester") { const y = window.scrollY; vis(); window.scrollTo(0, y); } }
+      if (/ 403$/.test(er.message)) { GJS.utvRegler = true; toast("Lim inn de nye reglene i Firebase først", 4000, "feil"); if (rute().side === "gjester") { const y = rY(); vis(); rTil(0, y); } }
       else toast(navigator.onLine ? "Fikk ikke lagret – prøv igjen" : "Uten nett – prøv igjen senere", 3500, "feil");
     }
     c.disabled = false;
@@ -4227,7 +4231,7 @@
     e.preventDefault(); const m = meg(), inp = $("#dbTekst"); if (!m || !inp) return;
     const d = b.dataset.dblagre, tekst = inp.value.trim();
     synkSett({ k: "d", id: d + "|" + m, d, hvem: m, tekst });
-    inp.blur(); const y = window.scrollY; vis(); window.scrollTo(0, y); toast(tekst ? "Lagret – vises for hele familien" : "Fjernet");
+    inp.blur(); const y = rY(); vis(); rTil(0, y); toast(tekst ? "Lagret – vises for hele familien" : "Fjernet");
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target && e.target.id === "dbTekst") { e.preventDefault(); const b = $("[data-dblagre]"); if (b) b.click(); } });
 
@@ -4379,7 +4383,7 @@
     el.hidden = false;
   }
   let sjRaf = 0;
-  window.addEventListener("scroll", () => { if (!sjRaf && D && $("#sjDet") && !$("#sjDet").hidden) sjRaf = requestAnimationFrame(() => { sjRaf = 0; sjDetektor(); }); }, { passive: true });
+  RULLE.addEventListener("scroll", () => { if (!sjRaf && D && $("#sjDet") && !$("#sjDet").hidden) sjRaf = requestAnimationFrame(() => { sjRaf = 0; sjDetektor(); }); }, { passive: true });
   document.addEventListener("toggle", () => { if (D && SJ()) sjDetektor(); }, true);
   // ---- kista ----
   function sjKiste(pid) {
@@ -4597,19 +4601,19 @@
     else if (t.hasAttribute("data-sjhintja")) {
       e.preventDefault(); const x = sjMin(); lukkOverlay();
       if (x && !sjHintPaa(x)) synkSett({ k: "m", id: x.d + "|" + x.m + "|h", d: x.d, hvem: x.m, enh: enhet(), c: Date.now() });
-      const y = window.scrollY; vis(); window.scrollTo(0, y); toast("Metalldetektoren er på – den blir varmere jo nærmere du kommer", 4200);
+      const y = rY(); vis(); rTil(0, y); toast("Metalldetektoren er på – den blir varmere jo nærmere du kommer", 4200);
     }
-    else if (t.hasAttribute("data-sjhintnei") || t.hasAttribute("data-sjlukk")) { e.preventDefault(); lukkOverlay(); const y = window.scrollY; vis(); window.scrollTo(0, y); }
+    else if (t.hasAttribute("data-sjhintnei") || t.hasAttribute("data-sjlukk")) { e.preventDefault(); lukkOverlay(); const y = rY(); vis(); rTil(0, y); }
     else if (t.hasAttribute("data-sjkiste")) { lukkOverlay(); }
     else if (t.hasAttribute("data-sjintro")) { e.preventDefault(); sjIntro(); }
-    else if (t.hasAttribute("data-sjstart")) { e.preventDefault(); lagre.set("vn.sjIntro." + meg(), "1"); lukkOverlay(); const y = window.scrollY; vis(); window.scrollTo(0, y); }
-    else if (t.dataset.sjse) { e.preventDefault(); sjSe = t.dataset.sjse; const y = window.scrollY; vis(); window.scrollTo(0, y); }
+    else if (t.hasAttribute("data-sjstart")) { e.preventDefault(); lagre.set("vn.sjIntro." + meg(), "1"); lukkOverlay(); const y = rY(); vis(); rTil(0, y); }
+    else if (t.dataset.sjse) { e.preventDefault(); sjSe = t.dataset.sjse; const y = rY(); vis(); rTil(0, y); }
     else if (t.dataset.sjbetal) {
       e.preventDefault(); const id = t.dataset.sjbetal, K = sjKiste(id); if (!(K.igjen > 0)) return;
       const pid = "u|" + id + "|" + Date.now(), belop = K.igjen;
       synkSett({ k: "m", id: pid, hvem: id, belop, av: meg() || "", c: Date.now() });
-      const y = window.scrollY; vis(); window.scrollTo(0, y);
-      toastAngre(`${sjKr(belop)} til ${personNavn(id)} er ført som betalt`, () => { synkSett({ k: "m", id: pid, hvem: id, belop: 0, av: meg() || "", c: Date.now() }); vis(); window.scrollTo(0, y); });
+      const y = rY(); vis(); rTil(0, y);
+      toastAngre(`${sjKr(belop)} til ${personNavn(id)} er ført som betalt`, () => { synkSett({ k: "m", id: pid, hvem: id, belop: 0, av: meg() || "", c: Date.now() }); vis(); rTil(0, y); });
     }
   });
 
@@ -4699,7 +4703,7 @@
     if (b.dataset.mbv) S.v = b.dataset.mbv;
     else if (b.dataset.mbstart) S.pos[b.dataset.mbstart] = 0;
     else { const d = +b.dataset.mbgaa, i = S.pos[del] || 0; if (d > 0) S.gjort[del + i] = 1; S.pos[del] = Math.max(0, i + d); }
-    mbSkriv(S); const y = window.scrollY; vis(); window.scrollTo(0, y);
+    mbSkriv(S); const y = rY(); vis(); rTil(0, y);
     if (b.dataset.mbgaa) { const k = $("#mbstokk") || $(".mb-stokk"); if (k && k.getBoundingClientRect().top < 60) k.scrollIntoView({ block: "start" }); }
   });
   // ---------- Apper før vi drar (v83) – tredje visning i «Før vi drar»; kryssene deles i familien {k:"x", r:"app", l:<person>, n:<app>} ----------
@@ -4730,7 +4734,7 @@
     e.preventDefault();
     const [pid, k] = b.dataset.appkryss.split("|"), v = !appKryss(pid, k);
     synkSett({ k: "x", r: "app", l: pid, n: k, v: v ? 1 : 0, hvem: meg() || "" });
-    const y = window.scrollY; vis(); window.scrollTo(0, y);
+    const y = rY(); vis(); rTil(0, y);
   });
   try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (D && rute().side === "mobil") vis(); }); } catch {}
   // Last alle bildene til veiledningen inn i lageret (én gang per bildesett) – da virker den i Vietnam før nettet er på
@@ -4823,7 +4827,7 @@
     // Husk siden vi forlot (per fane), og om vi kom fra en dag via en lenke
     let gml = ""; try { gml = new URL(e.oldURL).hash; } catch {}
     const gs = ruteAv(gml), ny = rute();
-    const snap = { hash: gs.side === "idag" ? "#/idag" : gml, y: window.scrollY };
+    const snap = { hash: gs.side === "idag" ? "#/idag" : gml, y: rY() };
     if (gs.side === "idag") { snap.dag = valgtDag; snap.dm = dagModus; snap.ark = utgangArk; }
     utgangArk = null;
     if (D) FANE_MINNE[faneAv(gs.side)] = snap;
@@ -4832,7 +4836,7 @@
     viaFane = false;
     const g = gjenopprett && gjenopprett.hash === (ny.side === "idag" ? "#/idag" : location.hash) ? gjenopprett : null; gjenopprett = null;
     if (g && ny.side === "idag" && "dag" in g) { valgtDag = g.dag; dagModus = g.dm; }
-    vis(); window.scrollTo(0, g ? g.y : 0); fokusSide();
+    vis(); rTil(0, g ? g.y : 0); fokusSide();
     if (g && g.ark) arkGjenopprett(g.ark);
     if (SJ()) sjDetektor();
   });
@@ -4855,8 +4859,8 @@
     if (sistVistDato && sistVistDato !== idagISO()) { valgtDag = null; dagModus = false; vis(); }
     else if (rute().side === "idag") vis();
   });
-  const skyggeTopp = () => $("#topp").classList.toggle("skygge", window.scrollY > 24);
-  window.addEventListener("scroll", skyggeTopp, { passive: true });
+  const skyggeTopp = () => $("#topp").classList.toggle("skygge", rY() > 24);
+  RULLE.addEventListener("scroll", skyggeTopp, { passive: true });
 
   function koblOmregner() {
     const vnd = $("#vnd"), nok = $("#nok"), kurs = $("#kurs");
@@ -5058,7 +5062,7 @@
     const m = x.maal;
     if (m.for) m.for();
     if (m.fn) { m.fn(); return; }
-    if (location.hash === m.hash) { vis(); window.scrollTo(0, 0); } else location.hash = m.hash;
+    if (location.hash === m.hash) { vis(); rTil(0, 0); } else location.hash = m.hash;
     setTimeout(() => sokVisFunn(m), 60);
   }
   // Lenker inne i appen (a.intern): går dit uten å åpne raden de står i, og ruller til riktig kort.
@@ -5132,6 +5136,7 @@
   // ---------- varsel: kort som glir ned fra toppen (oppdateringer) ----------
   // Nytt i hver appversjon – vises i varselet etter oppdatering (maks tre siste). Legg til én kort linje per ny versjon.
   const NYTT = {
+    110: "Bunnmenyen står fast nederst på skjermen når du ruller (iPhone-feil rettet)",
     109: "Bekreftelser kan ha en PDF-utgave: «Del som PDF» sender fila på e-post, WhatsApp eller AirDrop",
     108: "Bagasje: ny side med kilo og kolli på hvert fly, sekken og hva det koster å ta med mer – under Fly og Mer",
     106: "Pakkelista: nye linjer legges inn først når telefonen har hentet familiens siste endringer – så kommer ikke gamle linjer tilbake",
@@ -5326,7 +5331,7 @@
   }
   function tpOppdater() {
     tpVarsel();
-    if (rute().side === "tlogg" && trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); }
+    if (rute().side === "tlogg" && trygtAaTegne()) { const y = rY(); vis(); rTil(0, y); }
     const o = $("#overlay");
     if (!o.hidden && AK.skjerm === "nod" && o.querySelector(".ak-nod")) visHk({ beholdRull: true });
   }
@@ -5728,7 +5733,7 @@
   function fxTegn() {
     if (!["idag", "fly"].includes(rute().side) || !trygtAaTegne()) return;
     const o = $("#overlay"); if (o && !o.hidden) return;
-    const y = window.scrollY; vis(); window.scrollTo(0, y);
+    const y = rY(); vis(); rTil(0, y);
   }
   // Mens appen er åpen: sjekk hvert minutt om noe skal hentes (kallene over avgjør selv om det er på tide)
   setInterval(() => { if (D && D.flydata && document.visibilityState === "visible") D.fly.forEach((f) => { fxHentStatus(f); fxHentPunkt(f); }); }, 60e3);
@@ -5937,7 +5942,7 @@
       if (tpGjenBekreft !== id) { tpGjenBekreft = id; vis(); setTimeout(() => { if (tpGjenBekreft === id) { tpGjenBekreft = null; if (rute().side === "tlogg") vis(); } }, 4000); return; }
       tpGjenBekreft = null; const o = tpLogg().find((x) => x.id === id);
       if (o && Date.now() - o.tp < TP_MAKS && !tpListe().some((x) => x.tp === o.tp)) { tpNy("satt", { tp: o.tp, igjen: o.id, hvem: o.hvem, av: meg() || "" }); toast(`Gjenopprettet: ⟦t3⟧ kl. ${hhmm(o.tp)}`); }
-      tpVarsel(); const y = window.scrollY; vis(); window.scrollTo(0, y); return;
+      tpVarsel(); const y = rY(); vis(); rTil(0, y); return;
     }
     const k = e.target.closest("[data-kortskjerm],[data-kortsvar],[data-tpnaa],[data-tpnull],[data-tpangre],[data-lukkkort]");
     if (k) {
@@ -6013,14 +6018,14 @@
     const hk = e.target.closest("[data-husk]");
     if (hk) {
       synkSett({ k: "x", r: "husk", l: "felles", n: hk.dataset.husk, v: hk.checked ? 1 : 0, hvem: meg() || "" });
-      const y = window.scrollY; vis(); window.scrollTo(0, y);
-      if (hk.checked) toastAngre("Gjort – vises for hele familien", () => { synkSett({ k: "x", r: "husk", l: "felles", n: hk.dataset.husk, v: 0, hvem: meg() || "" }); vis(); window.scrollTo(0, y); });
+      const y = rY(); vis(); rTil(0, y);
+      if (hk.checked) toastAngre("Gjort – vises for hele familien", () => { synkSett({ k: "x", r: "husk", l: "felles", n: hk.dataset.husk, v: 0, hvem: meg() || "" }); vis(); rTil(0, y); });
       return;
     }
     const cb = e.target.closest("[data-pakk]"); if (!cb) return;
     synkSett({ k: "x", r: cb.dataset.pakkrundeId, l: cb.dataset.pakklisteId, n: cb.dataset.pakk, v: cb.checked ? 1 : 0 });
     cb.closest(".pakkrad").classList.toggle("ok", cb.checked);
-    if (!$("#pakkTeller")) { const det = cb.closest("details"), y = window.scrollY; vis(); window.scrollTo(0, y); if (det) { const ny = $("details.romsjekk"); if (ny && $$("details.romsjekk input:not(:checked)").length) ny.open = true; } return; }
+    if (!$("#pakkTeller")) { const det = cb.closest("details"), y = rY(); vis(); rTil(0, y); if (det) { const ny = $("details.romsjekk"); if (ny && $$("details.romsjekk input:not(:checked)").length) ny.open = true; } return; }
     const alle = $$("[data-pakk]"), n = alle.filter((x) => x.checked).length;
     $("#pakkTeller").textContent = `${n} av ${alle.length} pakket`;
     $(".fbar span").style.width = `${Math.round(100 * n / alle.length)}%`;
@@ -6056,7 +6061,7 @@
   }
   function pakkKlikk(t) {
     if (t.hasAttribute("data-angre")) { const fn = angreFn; angreFn = null; toastSkjul(); if (fn) { fn(); vis(); } return; }
-    if (t.hasAttribute("data-pakkskjul")) { lagre.set("vn.pakkSkjul", pakkSkjul() ? "0" : "1"); const y = window.scrollY; vis(); window.scrollTo(0, y); return; }
+    if (t.hasAttribute("data-pakkskjul")) { lagre.set("vn.pakkSkjul", pakkSkjul() ? "0" : "1"); const y = rY(); vis(); rTil(0, y); return; }
     if (t.hasAttribute("data-pakkrediger")) { pakkRediger = !pakkRediger; pakkNy = null; vis(); if (!pakkRediger) synkSnart(100); return; }
     if (t.dataset.pny !== undefined) { pakkNy = t.dataset.pny === "gruppe" ? "gruppe" : Number(t.dataset.pny); vis(); fokusNy(); return; }
     if (t.dataset.pnyok !== undefined) { const inp = $("#pakkNyInput"); if (inp) pakkNyLagre(inp); return; }
@@ -6123,7 +6128,7 @@
     let ny;
     try { const p = await hentPakke(); ny = await dekrypter(K, p); } catch { visOppdLinje(); return; } // f.eks. nytt passord: last på nytt
     D0 = D = ny; D = oppdBruk(D0); tpVarsel(); synk(); // v106: henter og fletter pakkelistene
-    if (trygtAaTegne()) { const y = window.scrollY; vis(); window.scrollTo(0, y); }
+    if (trygtAaTegne()) { const y = rY(); vis(); rTil(0, y); }
     varsel({ type: "info", tittel: "Ny reiseinfo", tekst: "Hentet i bakgrunnen", chips: [`<span class="vs-chip ny"><small>Reiseinfo</small><b>${esc(reiseinfoKort())}</b></span>`], ms: 4200 });
   }
   if ("serviceWorker" in navigator) {

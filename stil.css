@@ -56,6 +56,11 @@ a { color: var(--aksent); text-underline-offset: 2px; }
 strong { font-weight: 650; }
 h1, h2, h3 { line-height: 1.15; margin: 0; letter-spacing: -.01em; }
 button { font: inherit; color: inherit; }
+/* v110: siden ruller inni #rulle, ikke i selve dokumentet. I hjemskjerm-appen på iPhone kunne bunnmenyen og toppfeltet
+   ellers bli med oppover når dokumentet rullet (feil i iOS/WebKit). Nå står dokumentet alltid stille. */
+html, body { height: 100%; overflow: hidden; }
+.rulle { height: 100%; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+@media print { html, body, .rulle { height: auto; overflow: visible; } }
 svg { flex: none; }
 
 /* ---------- toppfelt ---------- */
@@ -272,8 +277,8 @@ ul.program li:first-child { border-top: 0; }
 .stedkort .netter svg { width: 18px; height: 18px; fill: none; stroke: var(--dempet); stroke-width: 2.2; stroke-linecap: round; }
 .stedkort.naa { border-color: var(--aksent); box-shadow: 0 0 0 1.5px var(--aksent); }
 .naa-merke { color: var(--aksent); font-weight: 700; }
-/* Hopp til et kort (snarveier, søk) havner under topplinja, ikke bak den */
-html { scroll-padding-top: calc(var(--topp-h) + env(safe-area-inset-top) + 8px); }
+/* Hopp til et kort (snarveier, søk) havner under topplinja, ikke bak den (v110: på #rulle, som er det som ruller) */
+.rulle { scroll-padding-top: calc(var(--topp-h) + env(safe-area-inset-top) + 8px); }
 .snarveier { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
 .sv {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 66px; padding: 10px 2px 8px;
@@ -1882,7 +1887,7 @@ a.intern[href^="#/bekr/"]::before { content: ""; width: 15px; height: 15px; flex
 /* galleriet */
 #fgalleri { position: fixed; inset: 0; z-index: 9999; background: #000; color: #fff; display: flex; flex-direction: column; }
 #fgalleri[hidden] { display: none !important; }
-html.fg-aapen, html.fg-aapen body { overflow: hidden; }
+html.fg-aapen, html.fg-aapen body, html.fg-aapen .rulle { overflow: hidden; }
 .fg-topp { display: flex; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 10px) 12px 10px 16px; }
 .fg-tittel { flex: 1; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fg-tell { font-size: .85rem; opacity: .75; font-variant-numeric: tabular-nums; }
