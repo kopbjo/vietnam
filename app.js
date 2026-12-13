@@ -11,7 +11,7 @@
   const rTil = (...a) => RULLE.scrollTo(...a);
   const LS = { nokkel: "vn.nokkel", kurs: "vn.kurs", kursAuto: "vn.kursAuto", meg: "vn.meg", matSted: "vn.matSted", sistDag: "vn.sistDag", kortVariant: "vn.kortVariant", pakk: "vn.pakk", tp: "vn.tp", pakkEgne: "vn.pakkEgne", synk: "vn.synk", synkInn: "vn.synkInn", synkMigrert: "vn.synkMigrert", sjoforSiste: "vn.sjoforSiste", enhet: "vn.enhet", bruk: "vn.bruk", tema: "vn.tema", fakta: "vn.fakta", forVis: "vn.forVis" };
   const TZ = "Asia/Ho_Chi_Minh";
-  const APP = { versjon: 111, tid: "2026-12-13 kl. 23:10" }; // oppdateres ved hver kodeendring
+  const APP = { versjon: 112, tid: "2026-12-13 kl. 23:30" }; // oppdateres ved hver kodeendring
   let D = null;
 
   // ---------- nøytrale tekster: ⟦nøkkel⟧ byttes med D.ui (fra data.enc) når HTML settes inn ----------
@@ -5136,6 +5136,7 @@
   // ---------- varsel: kort som glir ned fra toppen (oppdateringer) ----------
   // Nytt i hver appversjon – vises i varselet etter oppdatering (maks tre siste). Legg til én kort linje per ny versjon.
   const NYTT = {
+    112: "Gjestesiden: et lite hint viser at man sveiper til neste kort, og kortet man ser på er markert",
     111: "Gjestesiden: albumet viser nå også kortene fra reisedagene før vi er framme i Vietnam",
     110: "Bunnmenyen står fast nederst på skjermen når du ruller (iPhone-feil rettet)",
     109: "Bekreftelser kan ha en PDF-utgave: «Del som PDF» sender fila på e-post, WhatsApp eller AirDrop",

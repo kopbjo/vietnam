@@ -11,7 +11,7 @@
     set(k, v) { try { localStorage.setItem(k, v); } catch {} },
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
-  const LS = { opp: "kg.oppsett", inn: "kg.inn", data: "kg.data", sett: "kg.sett", tips: "kg.tips", svar: "kg.svar" };
+  const LS = { opp: "kg.oppsett", inn: "kg.inn", data: "kg.data", sett: "kg.sett", tips: "kg.tips", svar: "kg.svar", sveip: "kg.sveip" };
   const lesJson = (k, std) => { try { return JSON.parse(lagre.get(k) || "null") || std; } catch { return std; } };
 
   // ---------- enheten: iPhone/iPad, Android, åpnet fra hjemskjermen? ----------
@@ -789,7 +789,7 @@
     const K = kortPaa(d), st = stedFor(d), ps = personer();
     return `<div class="dagtopp"><h2>${esc(etikett(d))}</h2>${st ? `<span class="sted">${esc(st.navn)}</span>` : ""}${ekstra}</div>
       ${ps.length > 1 ? `<div class="velg" role="tablist">${ps.map((p) => { const k = K.find((x) => x.hvem === p.id); return `<button data-hopp="${esc(p.id)}" ${k ? "" : "disabled"} aria-label="${esc(p.navn)}${k ? "" : " – ikke valgt ennå"}">${esc(p.navn.charAt(0))}${k && ulesteSvar(k.id).length ? '<span class="prikk svar"></span>' : k && erNy(k) ? '<span class="prikk"></span>' : ""}</button>`; }).join("")}</div>` : ""}
-      <div class="karusell">${K.map((k, i) => kortHtml(k, i)).join("")}</div>`;
+      <div class="karusell-ramme"><div class="karusell">${K.map((k, i) => kortHtml(k, i)).join("")}</div></div>`;
   }
   function tidligereHtml(utenom) {
     const L = dager().filter((d) => d !== utenom);
@@ -1053,8 +1053,40 @@
       if (r.side === "album" && r.a) { const el = document.getElementById("a-" + r.a); if (el) el.scrollIntoView({ block: "start" }); }
       if (bak) { rullHilsener(bak.id); lesSvar(bak.id); }
     }
+    karusellEtterTegn(sammeSide, r.side === "dag" && !!r.b);
     merkUrl();
     tegn.sist = renHash();
+  }
+  // ---------- v112: sveip i karusellen (mobil) – kortet du ser på er markert i B/E/T/S-raden, og et hint viser at man kan sveipe ----------
+  // Hintet vises til gjesten har sveipet (eller trykket seg videre) én gang på denne enheten. Forsvinner av seg selv etter 8 s.
+  let SVEIP_HINT = false;
+  function karusellEtterTegn(sammeSide, dyp) {
+    const kar = $(".karusell"); if (!kar) { SVEIP_HINT = false; return; }
+    const kort = [...kar.children], knapper = $$(".velg button[data-hopp]"), flex = () => getComputedStyle(kar).display === "flex";
+    const merk = () => {
+      if (!flex() || !knapper.length) return;
+      const kr = kar.getBoundingClientRect(), m = kr.left + kr.width / 2; let best = null, bd = 1e9;
+      kort.forEach((el) => { const r = el.getBoundingClientRect(), dd = Math.abs(r.left + r.width / 2 - m); if (dd < bd) { bd = dd; best = el; } });
+      knapper.forEach((b) => (best && b.dataset.hopp === best.dataset.hvem ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current")));
+    };
+    let raf = 0;
+    kar.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; merk(); }); }, { passive: true });
+    merk();
+    if (kort.length < 2 || !flex() || lagre.get(LS.sveip) === "1" || dyp || kar.scrollLeft > 10 || (sammeSide && !SVEIP_HINT)) { SVEIP_HINT = false; return; }
+    const h = document.createElement("div");
+    h.className = "sveip-hint"; h.setAttribute("aria-hidden", "true");
+    h.innerHTML = `<span class="spor"><i></i></span><span>Sveip for neste kort</span>`;
+    kar.parentElement.appendChild(h);
+    if (!sammeSide && !rolig()) kar.classList.add("dytt");
+    SVEIP_HINT = true;
+    const sjekk = () => { if (kar.scrollLeft > 24) bort(true); };
+    function bort(laert) {
+      if (laert) lagre.set(LS.sveip, "1");
+      SVEIP_HINT = false; kar.removeEventListener("scroll", sjekk);
+      h.classList.add("ut"); setTimeout(() => h.remove(), 450);
+    }
+    kar.addEventListener("scroll", sjekk, { passive: true });
+    clearTimeout(karusellEtterTegn.t); karusellEtterTegn.t = setTimeout(() => { if (h.isConnected && SVEIP_HINT) bort(false); }, 8000);
   }
   function tegnTrygt() {
     const a = document.activeElement;
