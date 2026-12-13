@@ -211,6 +211,12 @@
   const kortDato = (d) => new Intl.DateTimeFormat("nb-NO", { timeZone: "UTC", day: "numeric", month: "short" }).format(dt(d)).replace(".", "");
   const steder = () => (DATA.opp && DATA.opp.steder) || [];
   const stedFor = (d) => steder().filter((s) => s.fra <= d && d <= s.til).sort((a, b) => (a.fra < b.fra ? 1 : -1))[0] || null;
+  // v111: kort fra dager utenfor stedene (reisedagene dit og hjem) får egen gruppe i albumet – før ble de telt, men ikke vist
+  const veiFor = (d) => {
+    const st = steder(); if (!st.length) return { id: "underveis", navn: "Underveis" };
+    const a = st.reduce((m, s) => (s.fra < m ? s.fra : m), st[0].fra), b = st.reduce((m, s) => (s.til > m ? s.til : m), st[0].til);
+    return d < a ? { id: "vei-dit", navn: "På vei til Vietnam" } : d > b ? { id: "vei-hjem", navn: "På vei hjem" } : { id: "underveis", navn: "Underveis" };
+  };
   const personer = () => (DATA.opp && DATA.opp.personer) || [];
   const navnPaa = (id) => (personer().find((p) => p.id === id) || {}).navn || "";
   const etikett = (d) => (d === idag() ? "I dag" : d === pluss(idag(), -1) ? "I går" : stor(pen(d)));
@@ -871,7 +877,7 @@
         ${K.length ? `<div class="ims">${K.slice(0, 3).map((k) => `<div data-fb="${esc(k.b)}"></div>`).join("")}</div>` : ""}</a>`;
     }).join("")}</div>`;
   }
-  const periode = (s) => { const a = dt(s.fra), b = dt(s.til); const m = (x) => new Intl.DateTimeFormat("nb-NO", { timeZone: "UTC", month: "short" }).format(x).replace(".", ""); return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}.–${b.getUTCDate()}. ${m(b)}` : `${a.getUTCDate()}. ${m(a)} – ${b.getUTCDate()}. ${m(b)}`; };
+  const periode = (s) => { const a = dt(s.fra), b = dt(s.til); const m = (x) => new Intl.DateTimeFormat("nb-NO", { timeZone: "UTC", month: "short" }).format(x).replace(".", ""); return s.fra === s.til ? `${a.getUTCDate()}. ${m(a)}` : a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}.–${b.getUTCDate()}. ${m(b)}` : `${a.getUTCDate()}. ${m(a)} – ${b.getUTCDate()}. ${m(b)}`; };
   const venstreSpalte = () => `<aside class="side-v"><h2>Reiseruten</h2><p class="sub">Fra nord til sør · ${esc(dagNr())}</p>${kartHtml(440, 0, true)}${tidslinjeHtml(true)}</aside>`;
   function dagNr() {
     const o = DATA.opp; if (!o || !o.start) return "";
@@ -904,7 +910,9 @@
   const albumUtvalg = () => { const F = albumHvem(); return synlig().filter((k) => !F || k.hvem === F).sort(albumRekkef); };
   function sideAlbum(sid) {
     const F = albumHvem(), alle = synlig(), utvalg = albumUtvalg(), ps = personer(), n = utvalg.length, fNavn = navnPaa(F);
-    const grupper = steder().map((s) => ({ s, K: utvalg.filter((k) => (stedFor(k.d) || {}).id === s.id) })).filter((g) => g.K.length);
+    const grupper = []; // i datorekkefølge (utvalg er sortert), også kort som ikke hører til et sted
+    for (const k of utvalg) { const s = stedFor(k.d) || veiFor(k.d); let g = grupper.find((x) => x.s.id === s.id); if (!g) grupper.push((g = { s, K: [] })); g.K.push(k); }
+    grupper.forEach((g) => { if (!g.s.fra) g.s = { ...g.s, fra: g.K[0].d, til: g.K[g.K.length - 1].d }; });
     const brikke = (id, navn, ant) => `<button class="fbrikke" data-filter="${esc(id)}" aria-pressed="${F === id}" ${ant || !id ? "" : "disabled"}>${id ? `<i aria-hidden="true">${esc(navn.charAt(0))}</i>` : ""}<span>${esc(navn)}</span><small>${ant}</small></button>`;
     const filter = ps.length > 1 && alle.length ? `<div class="filter" role="group" aria-label="Vis kort fra">${brikke("", "Alle", alle.length)}${ps.map((p) => brikke(p.id, p.navn, alle.filter((k) => k.hvem === p.id).length)).join("")}</div>` : "";
     return `<div class="ramme">${mast("album")}<div class="flate">${venstreSpalte()}<main class="albumside"><div class="album-topp"><div><h1>Albumet</h1><p class="sub">${F ? `${n} kort fra ${esc(fNavn)}` : `${n} kort fra reisen`}</p></div>
